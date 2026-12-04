@@ -30,8 +30,8 @@ Lemma wrap_environment Γ k δ ζ ξ : Forall (fun A => plV A = true) Γ →
   env_rel true k Γ δ (val ζ) (val ξ) -∗
   ∃ γ γ', env_rel false k Γ δ γ γ' ∗
     ⌜(∀ i, i < k → γ i = val ζ i) ∧ (∀ i, i < k → γ' i = val ξ i)⌝ ∗
-    ⌜(∀ M, pure_steps (comp ζ (Wvars k Γ M)) (comp (setval ζ γ) M)) ∧
-      (∀ N, pure_steps (comp ξ (Wvars k Γ N)) (comp (setval ξ γ') N))⌝.
+    ⌜(∀ C M, pure_steps (comp ζ (Wvars k Γ C M)) (comp (setval ζ γ) M)) ∧
+      (∀ C N, pure_steps (comp ξ (Wvars k Γ C N)) (comp (setval ξ γ') N))⌝.
 Proof.
   intros HΓ. revert k. induction HΓ as [|A Γ HA HΓ IH]; iIntros (k) "#G".
   - iExists (val ζ),(val ξ). iSplit.
@@ -54,7 +54,7 @@ Proof.
     iSplit; iPureIntro.
     + split; intros i Hi; unfold replace_at;
         assert (Nat.eqb i k = false) as -> by (apply Nat.eqb_neq; lia); auto with arith.
-    + split; intro M; cbn [Wvars].
+    + split; intros C M; cbn [Wvars].
       * eapply pure_comp; [apply Hml|]. unfold Wvar.
         eapply pure_comp; [apply Hal|]. rewrite comp_swap. constructor.
       * eapply pure_comp; [apply Hmr|]. unfold Wvar.
@@ -69,7 +69,7 @@ Proof.
   iDestruct (wrap_environment Γ 0 δ ζ ξ HΓ with "[]") as (α β) "(#GJ & _ & %Hred)".
   { iIntros "!>" (i A Hi). iApply ("G" $! i (trV A)). iPureIntro. rewrite nth_error_map Hi. done. }
   destruct Hred as [Hl Hr]. unfold WG.
-  iApply (TT_expand _ _ _ _ _ (Hl (Wc B M)) (Hr (Wc B N))).
+  iApply (TT_expand _ _ _ _ _ (Hl _ (Wc B M)) (Hr _ (Wc B N))).
   iPoseProof (proj2 wrapper_conversion B HB false δ (setval ζ α) (setval ξ β) M N with "[]") as "#HE".
   { iApply ("H" $! δ (setval ζ α) (setval ξ β) with "GJ"). }
   iExact "HE".

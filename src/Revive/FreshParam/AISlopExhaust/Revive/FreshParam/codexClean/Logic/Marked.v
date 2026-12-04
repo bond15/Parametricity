@@ -34,6 +34,8 @@ Inductive markC : cm -> cm -> cm -> Prop :=
 | mc_osum s t r v w u a b c x y z :
     markV s t r -> markV v w u -> markC a b c -> markC x y z ->
     markC (RecOSum s v a x) (RecOSum t w b y) (RecOSum r u c z)
+| mc_unpack A B v w u a b c : markV v w u -> markC a b c ->
+    markC (Unpack A B v a) (Unpack A B w b) (Unpack A B u c)
 with markV : vl -> vl -> vl -> Prop :=
 | mv_var n : markV (var_vl n) (var_vl n) (var_vl n)
 | mv_true : markV VTru VTru VTru
@@ -43,7 +45,8 @@ with markV : vl -> vl -> vl -> Prop :=
 | mv_thunk a b c : markC a b c -> markV (VThunk a) (VThunk b) (VThunk c)
 | mv_inj s t r a b c : markV s t r -> markV a b c ->
     markV (VInj s a) (VInj t b) (VInj r c)
-| mv_name n : markV (VName n) (VName n) (VName n).
+| mv_name n : markV (VName n) (VName n) (VName n)
+| mv_pack A A' a b c : markV a b c -> markV (VPack A A' a) (VPack A A' b) (VPack A A' c).
 
 Scheme markC_ind' := Induction for markC Sort Prop
 with markV_ind' := Induction for markV Sort Prop.
@@ -123,9 +126,17 @@ Lemma mark_tsubstC a b c B :
   markC a b c -> markC (tsubstC a B) (tsubstC b B) (tsubstC c B).
 Proof. intros H. apply (proj1 mark_subst); [exact H | intro; constructor]. Qed.
 
+Lemma mark_unpack_subst a b c x y z A :
+  markC a b c -> markV x y z ->
+  markC (unpack_subst a A x) (unpack_subst b A y) (unpack_subst c A z).
+Proof.
+  intros H K. apply (proj1 mark_subst); [exact H |].
+  intros [|n]; [exact K | constructor].
+Qed.
+
 Create HintDb marks.
 Local Hint Constructors markC markV step : marks.
-Local Hint Resolve mark_vsubst1 mark_vsubst2 mark_tsubstV mark_tsubstC : marks.
+Local Hint Resolve mark_vsubst1 mark_vsubst2 mark_tsubstV mark_tsubstC mark_unpack_subst : marks.
 
 (* The active computation is reached by following the operator positions. *)
 Inductive active : cm -> cm -> cm -> Prop :=
@@ -151,6 +162,7 @@ Proof.
     | H : markV (VPair _ _) _ _ |- _ => inversion H; subst; clear H
     | H : markV (VInj _ _) _ _ |- _ => inversion H; subst; clear H
     | H : markV (VName _) _ _ |- _ => inversion H; subst; clear H
+    | H : markV (VPack _ _ _) _ _ |- _ => inversion H; subst; clear H
     | H : markV VTru _ _ |- _ => inversion H; subst; clear H
     | H : markV VFls _ _ |- _ => inversion H; subst; clear H
     | H : markC (Lam _ _) _ _ |- _ => inversion H; subst; clear H

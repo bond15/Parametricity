@@ -598,6 +598,137 @@ Proof.
       apply (tRC_ext F _ _ (rconsC_conv Q P (cconv R) ρ)). apply (tRC_conv F). exact H1.
 Defined.
 
+(* ---------- ∃X ---------- *)
+
+(* pack erases to its contents and unpack to an application, so a value at ∃X. A is known
+   by the continuations it can be passed to. c, d continue at ∀X. A → S: related contents,
+   at any instantiation of X, give S-related results *)
+Definition contR (F : RTyV) (ρ : renv) (S : crel) (c d : uc) : Prop :=
+  forall (P' Q' : VPER) (R' : vrel), vsat P' Q' R' ->
+  forall x y, vdom (tPV F (pconsV P' (eL ρ))) x -> vdom (tPV F (pconsV Q' (eR ρ))) y ->
+  tRV F (rconsV P' Q' R' ρ) x y -> S (UApp c x) (UApp d y).
+
+(* related at every closed answer relation, against continuations in its domains *)
+Definition exR (F : RTyV) (ρ : renv) : vrel := fun v w =>
+  forall (P Q : CPER) (S : crel), csat P Q S -> closedR P Q S ->
+  forall c d, contR F (diag (eL ρ)) P c c -> contR F (diag (eR ρ)) Q d d -> contR F ρ S c d ->
+  S (UApp c v) (UApp d w).
+
+Lemma contR_ext F ρ σ S c d : req ρ σ -> contR F ρ S c d -> contR F σ S c d.
+Proof.
+  intros E H P' Q' R' HR x y Hx Hy Hr.
+  pose proof (rconsV_eq P' Q' R' _ _ E) as E'. destruct E' as (EL & ER & _).
+  apply (H P' Q' R' HR x y).
+  - exact (proj2 (tPV_ext F _ _ EL x x) Hx).
+  - exact (proj2 (tPV_ext F _ _ ER y y) Hy).
+  - exact (proj2 (tRV_ext F _ _ (rconsV_eq P' Q' R' _ _ E) x y) Hr).
+Qed.
+
+Lemma contR_conv F ρ S c d : contR F ρ S c d -> contR F (rconv ρ) (cconv S) d c.
+Proof.
+  intros H P' Q' R' HR x y Hx Hy Hr. unfold cconv.
+  apply (H Q' P' (vconv R') (vsat_conv _ _ _ HR) y x Hy Hx).
+  pose proof (proj1 (tRV_ext F _ _ (rconsV_conv Q' P' (vconv R') ρ) x y) Hr) as H1.
+  exact (proj1 (tRV_conv F _ x y) H1).
+Qed.
+
+Lemma rconv_rconv ρ : req (rconv (rconv ρ)) ρ.
+Proof. unfold req, peq. cbn. repeat split; intros; unfold vconv, cconv; tauto. Qed.
+
+Lemma exR_sym_diag F η v w : exR F (diag η) v w -> exR F (diag η) w v.
+Proof.
+  intros H P Q S HS HC c d Dc Dd Hcd.
+  exact (H Q P (cconv S) (csat_conv _ _ _ HS) (closedR_conv _ _ _ HC) d c Dd Dc
+           (contR_ext _ _ _ _ _ _ (diag_conv η) (contR_conv _ _ _ _ _ Hcd))).
+Qed.
+
+(* the left PER composes on the left, the right PER on the right *)
+Lemma exR_left F ρ u v w : exR F (diag (eL ρ)) u v -> exR F ρ v w -> exR F ρ u w.
+Proof.
+  intros H1 H2 P Q S HS HC c d Dc Dd Hcd.
+  exact (proj1 HS _ _ _ (H1 P P P (csat_per P) (closedR_per P) c c Dc Dc Dc) (H2 P Q S HS HC c d Dc Dd Hcd)).
+Qed.
+
+Lemma exR_right F ρ u v w : exR F ρ u v -> exR F (diag (eR ρ)) v w -> exR F ρ u w.
+Proof.
+  intros H1 H2 P Q S HS HC c d Dc Dd Hcd.
+  exact (proj2 HS _ _ _ (H1 P Q S HS HC c d Dc Dd Hcd) (H2 Q Q Q (csat_per Q) (closedR_per Q) d d Dd Dd Dd)).
+Qed.
+
+Definition exPER (F : RTyV) (η : penv) : VPER.
+Proof.
+  refine {| vper := exR F (diag η) |}.
+  - apply exR_sym_diag.
+  - intros u v w H1 H2. exact (exR_left F (diag η) u v w H1 H2).
+Defined.
+
+Definition texV (F : RTyV) : RTyV.
+Proof.
+  refine {| tPV := exPER F; tRV := exR F |}.
+  - intros ρ σ E. pose proof E as (EL & ER & _).
+    assert (DL : req (diag (eL ρ)) (diag (eL σ))) by (apply diag_eq, EL).
+    assert (DR : req (diag (eR ρ)) (diag (eR σ))) by (apply diag_eq, ER).
+    intros v w. split; intros H P Q S HS HC c d Dc Dd Hcd; apply (H P Q S HS HC c d).
+    + exact (contR_ext _ _ _ _ _ _ (req_sym _ _ DL) Dc).
+    + exact (contR_ext _ _ _ _ _ _ (req_sym _ _ DR) Dd).
+    + exact (contR_ext _ _ _ _ _ _ (req_sym _ _ E) Hcd).
+    + exact (contR_ext _ _ _ _ _ _ DL Dc).
+    + exact (contR_ext _ _ _ _ _ _ DR Dd).
+    + exact (contR_ext _ _ _ _ _ _ E Hcd).
+  - intros ρ _. split; intros ? ? ? H1 H2; [exact (exR_left F ρ _ _ _ H1 H2) | exact (exR_right F ρ _ _ _ H1 H2)].
+  - intros η. apply vrel_iff_refl.
+  - intros ρ v w. split.
+    + intros H P Q S HS HC c d Dc Dd Hcd.
+      exact (H Q P (cconv S) (csat_conv _ _ _ HS) (closedR_conv _ _ _ HC) d c Dd Dc (contR_conv _ _ _ _ _ Hcd)).
+    + intros H P Q S HS HC c d Dc Dd Hcd.
+      exact (H Q P (cconv S) (csat_conv _ _ _ HS) (closedR_conv _ _ _ HC) d c Dd Dc
+               (contR_ext _ _ _ _ _ _ (rconv_rconv ρ) (contR_conv _ _ _ _ _ Hcd))).
+Defined.
+
+(* exR depends on F only through its relations under one more value variable *)
+Lemma contR_iff F G ρ σ S c d :
+  (forall P' Q' R', vrel_iff (tRV F (rconsV P' Q' R' ρ)) (tRV G (rconsV P' Q' R' σ))) ->
+  (forall P', vrel_iff (tPV F (pconsV P' (eL ρ))) (tPV G (pconsV P' (eL σ)))) ->
+  (forall Q', vrel_iff (tPV F (pconsV Q' (eR ρ))) (tPV G (pconsV Q' (eR σ)))) ->
+  (contR F ρ S c d <-> contR G σ S c d).
+Proof.
+  intros ER EPL EPR. unfold contR, vdom. split; intros H P' Q' R' HR x y Hx Hy Hr.
+  - apply (H P' Q' R' HR x y); [apply EPL, Hx | apply EPR, Hy | apply ER, Hr].
+  - apply (H P' Q' R' HR x y); [apply EPL, Hx | apply EPR, Hy | apply ER, Hr].
+Qed.
+
+Lemma tPV_cons_diag F G η η' :
+  (forall P' Q' R', vrel_iff (tRV F (rconsV P' Q' R' (diag η))) (tRV G (rconsV P' Q' R' (diag η')))) ->
+  forall P', vrel_iff (tPV F (pconsV P' η)) (tPV G (pconsV P' η')).
+Proof.
+  intros E P' x y.
+  rewrite <- (tRV_id F _ x y), <- (tRV_id G _ x y).
+  rewrite <- (tRV_ext F _ _ (rconsV_diag P' η) x y), <- (tRV_ext G _ _ (rconsV_diag P' η') x y).
+  apply E.
+Qed.
+
+Lemma exR_iff F G ρ σ :
+  (forall P' Q' R', vrel_iff (tRV F (rconsV P' Q' R' ρ)) (tRV G (rconsV P' Q' R' σ))) ->
+  (forall P' Q' R', vrel_iff (tRV F (rconsV P' Q' R' (diag (eL ρ)))) (tRV G (rconsV P' Q' R' (diag (eL σ))))) ->
+  (forall P' Q' R', vrel_iff (tRV F (rconsV P' Q' R' (diag (eR ρ)))) (tRV G (rconsV P' Q' R' (diag (eR σ))))) ->
+  vrel_iff (exR F ρ) (exR G σ).
+Proof.
+  intros E EL ER.
+  pose proof (tPV_cons_diag F G _ _ EL) as PL. pose proof (tPV_cons_diag F G _ _ ER) as PR.
+  assert (Ec : forall S c d, contR F ρ S c d <-> contR G σ S c d) by (intros; apply contR_iff; assumption).
+  assert (Dc : forall S c d, contR F (diag (eL ρ)) S c d <-> contR G (diag (eL σ)) S c d)
+    by (intros; apply contR_iff; assumption).
+  assert (Dd : forall S c d, contR F (diag (eR ρ)) S c d <-> contR G (diag (eR σ)) S c d)
+    by (intros; apply contR_iff; assumption).
+  intros v w. unfold exR. split; intros H P Q S HS HC c d H1 H2 H3; apply (H P Q S HS HC c d).
+  - apply Dc, H1.
+  - apply Dd, H2.
+  - apply Ec, H3.
+  - apply Dc, H1.
+  - apply Dd, H2.
+  - apply Ec, H3.
+Qed.
+
 (* ---------- The interpretation of PL types ---------- *)
 
 Fixpoint semV (A : vty) : RTyV :=
@@ -607,6 +738,7 @@ Fixpoint semV (A : vty) : RTyV :=
   | TProd A A' => tprod (semV A) (semV A')
   | TU B => tU (semC B)
   | TCase _ | TOSum => tboolT                (* not PL types *)
+  | TEx A => texV (semV A)
   end
 with semC (B : cty) : RTyC :=
   match B with

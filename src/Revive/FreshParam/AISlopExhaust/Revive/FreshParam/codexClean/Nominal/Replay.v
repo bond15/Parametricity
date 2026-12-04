@@ -14,6 +14,7 @@ Fixpoint atomsV (f : nat -> nat) V :=
   | VThunk m => VThunk (atomsC f m)
   | VInj t v => VInj (atomsV f t) (atomsV f v)
   | VName n => VName (f n)
+  | VPack A A' v => VPack A A' (atomsV f v)
   end
 with atomsC (f : nat -> nat) M :=
   match M with
@@ -26,6 +27,7 @@ with atomsC (f : nat -> nat) M :=
   | Halt v => Halt (atomsV f v) | Err => Err | Fix B m => Fix B (atomsC f m)
   | New A m => New A (atomsC f m)
   | RecOSum t v m n => RecOSum (atomsV f t) (atomsV f v) (atomsC f m) (atomsC f n)
+  | Unpack A B v m => Unpack A B (atomsV f v) (atomsC f m)
   end.
 Scheme vl_atoms_ind := Induction for vl Sort Prop with cm_atoms_ind := Induction for cm Sort Prop.
 Combined Scheme atom_ind from vl_atoms_ind, cm_atoms_ind.
@@ -52,6 +54,8 @@ Lemma atoms_vsubst2 f m v w : atomsC f (vsubst2 m v w) = vsubst2 (atomsC f m) (a
 Proof. apply (proj2 (atoms_sub f)); intros [|[|i]]; reflexivity. Qed.
 Lemma atoms_tsubstV f m A : atomsC f (tsubstV m A) = tsubstV (atomsC f m) A.
 Proof. apply (proj2 (atoms_sub f)); intro i; reflexivity. Qed.
+Lemma atoms_unpack_subst f m A v : atomsC f (unpack_subst m A v) = unpack_subst (atomsC f m) A (atomsV f v).
+Proof. apply (proj2 (atoms_sub f)); intros [|i]; reflexivity. Qed.
 Lemma atoms_tsubstC f m B : atomsC f (tsubstC m B) = tsubstC (atomsC f m) B.
 Proof. apply (proj2 (atoms_sub f)); intro i; reflexivity. Qed.
 
@@ -66,7 +70,7 @@ Proof. intros H j. rewrite !app_length. cbn. replace (length L + 1 + j) with (le
 Theorem replay_step f L M L' M' : ⟨L ∣ M⟩ ↦ ⟨L' ∣ M'⟩ -> injective f -> forall K,
   future f L K -> exists K', ⟨K ∣ atomsC f M⟩ ↦ ⟨K' ∣ atomsC f M'⟩ /\ future f L' K'.
 Proof.
-  induction 1; intros Hinj K Hfuture; cbn; rewrite ?atoms_vsubst1, ?atoms_vsubst2, ?atoms_tsubstV, ?atoms_tsubstC;
+  induction 1; intros Hinj K Hfuture; cbn; rewrite ?atoms_vsubst1, ?atoms_vsubst2, ?atoms_tsubstV, ?atoms_tsubstC, ?atoms_unpack_subst;
     try solve [exists K; split; [constructor; auto|assumption]].
   - exists (K ++ [A]); split; [|now apply future_push]. cbn. rewrite (current_name _ _ _ Hfuture). constructor.
   - destruct (IHstep Hinj K Hfuture) as (K' & Hs & Hk). exists K'; split; [apply S_App|]; assumption.
@@ -90,6 +94,7 @@ Fixpoint ready M :=
   | RecProd v _ => match v with VPair _ _ => true | _ => false end
   | Fix _ _ | New _ _ => true
   | RecOSum (VName _) (VInj (VName _) _) _ _ => true
+  | Unpack _ _ v _ => match v with VPack _ _ _ => true | _ => false end
   | _ => false
   end%bool.
 Lemma renaming_ready f M : ready (atomsC f M) = ready M.
@@ -116,6 +121,7 @@ Proof.
     + destruct (IHM H) as (K & N & Hs). repeat eexists. apply S_AppC, Hs.
   - destruct v; try discriminate. destruct v0; try discriminate. destruct v0_1; try discriminate.
     destruct (Nat.eq_dec n n0) as [->|Hneq]; repeat eexists; [apply S_Match|apply S_NoMatch,Hneq].
+  - match goal with x : vl |- _ => destruct x end; try discriminate; repeat eexists; apply S_Unpack.
 Qed.
 
 Theorem reflect_step f L K M K' N : injective f -> future f L K ->

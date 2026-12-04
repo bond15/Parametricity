@@ -48,11 +48,14 @@ Proof.
   - iApply cc_recOSum; [fv | ihc | fc | fc].
   - iApply cc_recOSum; [fv | fv | ihc | fc].
   - iApply cc_recOSum; [fv | fv | fc | ihc].
+  - iApply cc_unpack; [ihc | fc].
+  - iApply cc_unpack; [fv | ihc].
   - iApply cv_pair; [ihc | fv].
   - iApply cv_pair; [fv | ihc].
   - iApply cv_thunk; ihc.
   - iApply cv_inj; [ihc | fv].
   - iApply cv_inj; [fv | ihc].
+  - iApply cv_pack; ihc.
 Qed.
 
 End ctx.

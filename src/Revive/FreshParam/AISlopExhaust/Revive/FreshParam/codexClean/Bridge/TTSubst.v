@@ -24,6 +24,12 @@ Proof.
   - intros B IH ξv ξc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (TT_proper _ _ _ _ (IH ξv ξc δ1 δ2 Hv Hc)). reflexivity.
   - intros A1 IH ξv ξc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (named_proper _ _ (IH ξv ξc δ1 δ2 Hv Hc)). reflexivity.
   - intros. reflexivity.
+  - (* ∃ *) intros A1 IH ξv ξc δ1 δ2 Hv Hc p. cbn.
+    do 7 (apply bi.exist_proper; intros ?). apply bi.sep_proper; [reflexivity |].
+    match goal with |- context [presentV d ?T (kconsV ?R0 δ1)] =>
+      assert (E : ∀ q, presentV d T (kconsV R0 δ1) q ⊣⊢ presentV d A1 (kconsV R0 δ2) q)
+        by (apply IH; [intros [|n] q; cbn; [reflexivity | apply Hv] | exact Hc]) end.
+    setoid_rewrite E. reflexivity.
   - intros n ξv ξc δ1 δ2 Hv Hc p. cbn. rewrite Hc. reflexivity.
   - intros. reflexivity.
   - intros A IHA B IHB ξv ξc δ1 δ2 Hv Hc p. cbn.
@@ -59,6 +65,14 @@ Proof.
   - intros B IH τv τc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (TT_proper _ _ _ _ (IH τv τc δ1 δ2 Hv Hc)). reflexivity.
   - intros A1 IH τv τc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (named_proper _ _ (IH τv τc δ1 δ2 Hv Hc)). reflexivity.
   - intros. reflexivity.
+  - (* ∃ *) intros A1 IH τv τc δ1 δ2 Hv Hc p. cbn.
+    do 7 (apply bi.exist_proper; intros ?). apply bi.sep_proper; [reflexivity |].
+    match goal with |- context [presentV d ?T (kconsV ?R0 δ1)] =>
+      assert (E : ∀ q, presentV d T (kconsV R0 δ1) q ⊣⊢ presentV d A1 (kconsV R0 δ2) q)
+        by (apply IH;
+            [ intros [|n] q; cbn; [reflexivity |]; unfold funcomp; rewrite present_kshift_V; apply Hv
+            | intros n q; cbn; unfold funcomp; rewrite present_kshift_C; apply Hc ]) end.
+    setoid_rewrite E. reflexivity.
   - intros n τv τc δ1 δ2 Hv Hc p. cbn. apply Hc.
   - intros. reflexivity.
   - intros A IHA B IHB τv τc δ1 δ2 Hv Hc p. cbn.
@@ -78,6 +92,13 @@ Qed.
 Lemma present_kvinst B A δ p : presentK d (vinst B A) δ p ⊣⊢ presentK d B (kconsV (presentV d A δ) δ) p.
 Proof.
   apply (proj2 present_ksubst).
+  - intros [|n] q; cbn; [| reflexivity]. iSplit; iIntros "#H"; [iModIntro; iExact "H" | iExact "H"].
+  - intros n q. reflexivity.
+Qed.
+
+Lemma present_keinst A A' δ p : presentV d (einst A A') δ p ⊣⊢ presentV d A (kconsV (presentV d A' δ) δ) p.
+Proof.
+  apply (proj1 present_ksubst).
   - intros [|n] q; cbn; [| reflexivity]. iSplit; iIntros "#H"; [iModIntro; iExact "H" | iExact "H"].
   - intros n q. reflexivity.
 Qed.

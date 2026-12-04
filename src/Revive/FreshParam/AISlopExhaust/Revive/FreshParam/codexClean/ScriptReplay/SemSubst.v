@@ -47,6 +47,11 @@ Proof.
   apply vty_cty_ind; intros; cbn; unfold_ups; try (intros ? ?; reflexivity).
   - apply pR_iff; auto.
   - apply uR_iff; auto.
+  - (* ∃X *)
+    apply exR_iff; intros P' Q' R' x y; rewrite (H _ _ _ x y); apply tRV_ext.
+    + apply renv_ren_up_V.
+    + eapply req_trans; [apply renv_ren_up_V |]. apply rconsV_eq, renv_ren_diag.
+    + eapply req_trans; [apply renv_ren_up_V |]. apply rconsV_eq, renv_ren_diag.
   - (* → *)
     assert (EPL : vrel_iff (tPV (semV (ren_vty ξv ξc v)) (eL ρ)) (tPV (semV v) (penv_ren ξv ξc (eL ρ))))
       by (apply tPV_via; intros x y; rewrite (H _ _ _ x y); apply (tRV_ext _ _ _ (renv_ren_diag _ _ _))).
@@ -143,6 +148,10 @@ Proof.
   apply vty_cty_ind; intros; cbn; try (intros ? ?; reflexivity).
   - apply pR_iff; auto.
   - apply uR_iff; auto.
+  - apply exR_iff; intros P' Q' R' x y; rewrite (H _ _ _ x y); apply tRV_ext.
+    + apply renv_subst_up_V.
+    + eapply req_trans; [apply renv_subst_up_V |]. apply rconsV_eq, renv_subst_diag.
+    + eapply req_trans; [apply renv_subst_up_V |]. apply rconsV_eq, renv_subst_diag.
   - assert (EPL : vrel_iff (tPV (semV (subst_vty τv τc v)) (eL ρ)) (tPV (semV v) (penv_subst τv τc (eL ρ))))
       by (apply tPV_via; intros x y; rewrite (H _ _ _ x y); apply (tRV_ext _ _ _ (renv_subst_diag _ _ _))).
     assert (EPR : vrel_iff (tPV (semV (subst_vty τv τc v)) (eR ρ)) (tPV (semV v) (penv_subst τv τc (eR ρ))))
@@ -172,5 +181,11 @@ Qed.
 Theorem sem_cinst B B' ρ : crel_iff (tRC (semC (cinst B B')) ρ) (tRC (semC B) (rconsB B' ρ)).
 Proof.
   intros x y. unfold cinst. rewrite (proj2 sem_subst B _ _ ρ x y). apply tRC_ext.
+  repeat split; destruct n; cbn; intros H; exact H.
+Qed.
+
+Theorem sem_einst A A' ρ : vrel_iff (tRV (semV (einst A A')) ρ) (tRV (semV A) (rconsA A' ρ)).
+Proof.
+  intros x y. unfold einst. rewrite (proj1 sem_subst A _ _ ρ x y). apply tRV_ext.
   repeat split; destruct n; cbn; intros H; exact H.
 Qed.

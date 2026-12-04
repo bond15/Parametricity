@@ -11,6 +11,7 @@ Fixpoint emitV x := match x with
  | var_vl i => var_uv i | VTru => UTru | VFls => UFls
  | VPair x y => UPair (emitV x) (emitV y) | VThunk m => UThunk (emitC m)
  | VName _ => UTru | VInj a v => packet (emitV a) (emitV v)
+ | VPack _ _ v => emitV v
  end
 with emitC m := match m with
  | Force v => UForce (emitV v) | Lam _ m => ULam (emitC m)
@@ -20,6 +21,7 @@ with emitC m := match m with
  | RecProd v m => URecProd (emitV v) (emitC m)
  | Halt v => UHalt (emitV v) | Err => UErr | Fix _ m => UFix (emitC m)
  | New _ m => fresh (emitC m) | RecOSum a p m n => request (emitV a) (emitV p) (emitC m) (emitC n)
+ | Unpack _ _ v m => UApp (ULam (emitC m)) (emitV v)
  end.
 Lemma emits :
  (forall S G x A, FPL ∣ S ∣ G ⊢v x:A -> S = [] -> vr empty x (emitV x)) /\
@@ -35,7 +37,10 @@ Proof. apply typed_ind;intros;try discriminate;cbn;congruence. Qed.
 Lemma emits_ren :
  (forall v a b g, emitV (ren_vl a b g v)=ren_uv g (emitV v)) /\
  (forall m a b g, emitC (ren_cm a b g m)=ren_uc g (emitC m)).
-Proof. apply vl_cm_ind;intros;cbn [emitV emitC ren_vl ren_cm ren_uv ren_uc];rewrite ?fresh_ren,?packet_ren,?request_ren;try congruence;try (f_equal;eauto);try eauto. Qed.
+Proof.
+  apply vl_cm_ind;intros;cbn [emitV emitC ren_vl ren_cm ren_uv ren_uc];rewrite ?fresh_ren,?packet_ren,?request_ren;try congruence;try (f_equal;eauto);try eauto.
+  all: repeat f_equal; eauto.
+Qed.
 Definition realizes (g:nat->vl) (h:nat->uv) := forall i,emitV (g i)=h i.
 Lemma realizes_up g h : realizes g h -> realizes (up_vl_vl g) (up_uv_uv h).
 Proof. intros H [|i];[reflexivity|]. unfold up_vl_vl,up_uv_uv,funcomp,scons;cbn;now rewrite (proj1 emits_ren),H. Qed.
@@ -49,5 +54,6 @@ Lemma emits_sub :
 Proof.
  apply vl_cm_ind;intros;cbn [emitV emitC subst_vl subst_cm subst_uv subst_uc];rewrite ?fresh_sub,?packet_sub,?request_sub;
  try solve [reflexivity|apply H|eauto using realizes_up,realizes_V,realizes_C|f_equal;eauto using realizes_up,realizes_V,realizes_C].
+ all: repeat f_equal; eauto using realizes_up,realizes_V,realizes_C.
 Qed.
 

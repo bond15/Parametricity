@@ -18,3 +18,8 @@ Proof. unfold tsubstV. asimpl. reflexivity. Qed.
 Lemma sub_tyC τv τc γ M B :
   tsubstC (subst_cm (up_cty_vty τv) (up_cty_cty τc) (up_cty_vl γ) M) B = subst_cm τv (scons B τc) γ M.
 Proof. unfold tsubstC. asimpl. reflexivity. Qed.
+
+Lemma sub_unpack τv τc γ M A v :
+  unpack_subst (subst_cm (up_vl_vty (up_vty_vty τv)) (up_vl_cty (up_vty_cty τc)) (up_vl_vl (up_vty_vl γ)) M) A v =
+  subst_cm (scons A τv) τc (scons v γ) M.
+Proof. unfold unpack_subst. asimpl. reflexivity. Qed.

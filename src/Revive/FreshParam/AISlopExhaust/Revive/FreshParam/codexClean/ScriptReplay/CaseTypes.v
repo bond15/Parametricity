@@ -9,7 +9,8 @@ Import ListNotations.
 Definition dynV := TU (FTy guard).
 Fixpoint handleV A := match A with
  | var_vty i => var_vty i | TBool => TBool | TProd A B => TProd (handleV A) (handleV B)
- | TU B => TU (handleC B) | TCase A => kv (handleV A) | TOSum => dynV end
+ | TU B => TU (handleC B) | TCase A => kv (handleV A) | TOSum => dynV
+ | TEx A => TEx (handleV A) end
 with handleC B := match B with
  | var_cty i => var_cty i | TObs => TObs | TArr A B => TArr (handleV A) (handleC B)
  | TAllV B => TAllV (handleC B) | TAllC B => TAllC (handleC B) end.
@@ -35,12 +36,17 @@ Proof.
  apply vty_cty_ind;intros;cbn [handleV handleC subst_vty subst_cty];try reflexivity;try congruence;try solve [f_equal;eauto].
  - rewrite kv_sub;f_equal;eauto.
  - f_equal;eapply H;[intros [|i]|intro i];cbn;unfold up_vty_vty,up_vty_cty,funcomp;cbn;rewrite ?(proj1 handle_ren),?(proj2 handle_ren);congruence.
+ - f_equal;eapply H;[intros [|i]|intro i];cbn;unfold up_vty_vty,up_vty_cty,funcomp;cbn;rewrite ?(proj1 handle_ren),?(proj2 handle_ren);congruence.
  - f_equal;eapply H;[intro i|intros [|i]];cbn;unfold up_cty_vty,up_cty_cty,funcomp;cbn;rewrite ?(proj1 handle_ren),?(proj2 handle_ren);congruence.
 Qed.
 Lemma hvinst B A : handleC (vinst B A)=vinst (handleC B) (handleV A).
 Proof. unfold vinst;apply (proj2 handle_sub);intros [|i];reflexivity. Qed.
 Lemma hcinst B A : handleC (cinst B A)=cinst (handleC B) (handleC A).
 Proof. unfold cinst;apply (proj2 handle_sub);intros [|i];reflexivity. Qed.
+Lemma heinst A A' : handleV (einst A A')=einst (handleV A) (handleV A').
+Proof. unfold einst;apply (proj1 handle_sub);intros [|i];reflexivity. Qed.
+Lemma hshiftV B : handleC (ren_cty shift id B)=ren_cty shift id (handleC B).
+Proof. apply (proj2 handle_ren). Qed.
 Lemma VG G : handleG (shiftV G)=shiftV (handleG G).
 Proof. unfold handleG,shiftV;rewrite !map_map;apply map_ext;intros;apply (proj1 handle_ren). Qed.
 Lemma CG G : handleG (shiftC G)=shiftC (handleG G).

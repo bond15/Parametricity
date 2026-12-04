@@ -45,11 +45,14 @@ Proof.
   - iApply q_recOSum; [fv | ihc | fc | fc].
   - iApply q_recOSum; [fv | fv | ihc | fc].
   - iApply q_recOSum; [fv | fv | fc | ihc].
+  - iApply q_unpack; [ihc | fc].
+  - iApply q_unpack; [fv | ihc].
   - iApply q_pair; [ihc | fv].
   - iApply q_pair; [fv | ihc].
   - iApply q_thunk; ihc.
   - iApply q_inj; [ihc | fv].
   - iApply q_inj; [fv | ihc].
+  - iApply q_pack; ihc.
 Qed.
 
 Lemma observation Γ M N B C :

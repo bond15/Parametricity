@@ -36,6 +36,9 @@ Inductive vtyped (L : lang) : list vty -> list vty -> vl -> vty -> Prop :=
 | T_Name Σ Γ n A :
     L = FPL -> nth_error Σ n = Some A ->
     L ∣ Σ ∣ Γ ⊢v VName n : TCase A
+| T_Pack Σ Γ A A' V :
+    okV L A' -> L ∣ Σ ∣ Γ ⊢v V : einst A A' ->
+    L ∣ Σ ∣ Γ ⊢v VPack A A' V : TEx A
 with ctyped (L : lang) : list vty -> list vty -> cm -> cty -> Prop :=
 | T_Force Σ Γ V B :
     L ∣ Σ ∣ Γ ⊢v V : TU B ->
@@ -80,6 +83,10 @@ with ctyped (L : lang) : list vty -> list vty -> cm -> cty -> Prop :=
     L = FPL -> L ∣ Σ ∣ Γ ⊢v s : TCase A -> L ∣ Σ ∣ Γ ⊢v V : TOSum ->
     L ∣ Σ ∣ A :: Γ ⊢c M : B -> L ∣ Σ ∣ Γ ⊢c N : B ->
     L ∣ Σ ∣ Γ ⊢c RecOSum s V M N : B
+| T_Unpack Σ Γ V M A B :
+    okC L B -> L ∣ Σ ∣ Γ ⊢v V : TEx A ->
+    L ∣ shiftV Σ ∣ A :: shiftV Γ ⊢c M : ren_cty shift id B ->
+    L ∣ Σ ∣ Γ ⊢c Unpack A B V M : B
 where "L ∣ Σ ∣ Γ ⊢v V : A" := (vtyped L Σ Γ V A)
   and "L ∣ Σ ∣ Γ ⊢c M : B" := (ctyped L Σ Γ M B).
 
@@ -108,6 +115,17 @@ Proof.
   unfold cinst. rewrite substRen_cty, renSubst_cty.
   apply ext_cty; intros [|x]; reflexivity.
 Qed.
+
+Lemma ren_einst ξv ξc A A' :
+  ren_vty ξv ξc (einst A A') = einst (ren_vty (up_ren ξv) ξc A) (ren_vty ξv ξc A').
+Proof.
+  unfold einst. rewrite substRen_vty, renSubst_vty.
+  apply ext_vty; intros [|x]; reflexivity.
+Qed.
+
+Lemma ren_shiftC_up ξv ξc B :
+  ren_cty (up_ren ξv) ξc (ren_cty shift id B) = ren_cty shift id (ren_cty ξv ξc B).
+Proof. rewrite !renRen_cty. apply extRen_cty; reflexivity. Qed.
 
 Lemma map_ren_shiftV ξv ξc Γ :
   map (ren_vty (up_ren ξv) ξc) (shiftV Γ) = shiftV (map (ren_vty ξv ξc) Γ).
@@ -166,6 +184,8 @@ Proof.
   - constructor; auto.
   - econstructor; eauto.
   - constructor; [assumption |]. rewrite nth_error_map, e0. reflexivity.
+  - apply T_Pack; [apply okV_ren; assumption |]. pose proof (H _ _ _ _ H0) as HV.
+    rewrite ren_einst in HV. exact HV.
   - constructor. exact (H _ _ _ _ H0).
   - constructor; [apply okV_ren; assumption |]. apply H, ren_ok_cons, H0.
   - econstructor; eauto.
@@ -180,6 +200,9 @@ Proof.
   - constructor; [apply okC_ren; assumption |]. apply (H _ _ _ _ (ren_ok_cons _ _ _ _ _ (TU B) H0)).
   - constructor; [assumption |]. apply (H _ _ _ _ (ren_ok_cons _ _ _ _ _ (TCase A) H0)).
   - econstructor; [assumption | eauto | eauto | | eauto]. apply H1, ren_ok_cons; assumption.
+  - apply T_Unpack with (A := ren_vty (up_ren ξv) ξc A); [apply okC_ren; assumption | exact (H _ _ _ _ H1) |].
+    rewrite <- ren_shiftC_up, <- map_ren_shiftV.
+    apply H0, ren_ok_cons, ren_ok_shiftV, H1.
 Qed.
 
 (* ---------- The two languages ---------- *)

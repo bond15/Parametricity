@@ -35,6 +35,8 @@ Proof.
  end; intros;try solve [econstructor;eassumption].
  - apply CT_TLamV. rewrite frame_shiftV;assumption.
  - apply CT_TLamC. rewrite frame_shiftC;assumption.
+ - eapply CT_Unpack0; [assumption | eassumption |]. rewrite frame_shiftV by exact Hs. eassumption.
+ - eapply CT_Unpack1; [assumption | eassumption |]. rewrite frame_shiftV by exact Hs. eassumption.
 Qed.
 
 Fixpoint abstract (Γ : list vty) M :=

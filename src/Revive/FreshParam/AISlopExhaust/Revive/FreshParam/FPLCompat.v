@@ -66,6 +66,9 @@ Lemma E_nomatch_l T n m V M N M' : n ≠ m → ▷ E T N M' ⊢ E T (RecOSum (VN
 Proof. iIntros (Hnm) "H". iApply E_pure_l; [reflexivity | intros; apply B_NoMatch, Hnm | | done].
   intros ????? Hb; inversion Hb; subst; auto; contradiction. Qed.
 
+Lemma E_unpack_l T A0 B A A' V M M' : ▷ E T (unpack_subst M A' V) M' ⊢ E T (Unpack A0 B (VPack A A' V) M) M'.
+Proof. iIntros "H". pure_l. done. Qed.
+
 Lemma step1 Σ0 M N : ⟨Σ0 ∣ M⟩ ↦ ⟨Σ0 ∣ N⟩ → ⟨Σ0 ∣ M⟩ ↦* ⟨Σ0 ∣ N⟩.
 Proof. intros Hs. econstructor; [exact Hs | constructor]. Qed.
 
@@ -90,6 +93,14 @@ Lemma cv_thunk Γ M M' B : orelC Γ M M' B -∗ orelV Γ (VThunk M) (VThunk M') 
 Proof.
   iIntros "#HM !>" (δ τv τc τv' τc' γ γ') "#G". cbn.
   iExists _, _. iSplit; [done |]. iModIntro. iApply "HM"; done.
+Qed.
+
+Lemma cv_pack Γ A A' V V' :
+  orelV Γ V V' (einst A A') -∗ orelV Γ (VPack A A' V) (VPack A A' V') (TEx A).
+Proof.
+  iIntros "#HV !>" (δ τv τc τv' τc' γ γ') "#G". cbn.
+  iExists (iV A' δ), _, _, _, _, _, _. iSplit; [done |].
+  rewrite -ieinst. iApply "HV"; done.
 Qed.
 
 (* ---------- Computations ---------- *)
@@ -300,6 +311,19 @@ Proof.
   iPureIntro. econstructor; [apply S_New |]. unfold M1'. rewrite sub_vl1. exact Hr.
 Qed.
 
+Lemma cc_unpack Γ V V' M M' A B A1 A2 B1 B2 :
+  orelV Γ V V' (TEx A) -∗ orelC (A :: shiftV Γ) M M' (ren_cty unscoped.shift id B) -∗
+  orelC Γ (Unpack A1 B1 V M) (Unpack A2 B2 V' M') B.
+Proof.
+  iIntros "#HV #HM !>" (δ τv τc τv' τc' γ γ') "#G". cbn.
+  iDestruct ("HV" $! δ τv τc τv' τc' γ γ' with "G") as (R C1 C2 W1 W2 v v') "[%Ep #Hv]". injection Ep as E1 E2.
+  rewrite E1 E2.
+  iApply E_unpack_l. iNext. iApply E_steps_r; [intros; apply step1; constructor |].
+  rewrite !sub_unpack. iApply (E_proper _ _ (λ p, ishift_C B R δ p)).
+  iApply ("HM" $! (iconsV R δ) (scons W1 τv) τc (scons W2 τv') τc' (scons v γ) (scons v' γ')).
+  iApply (Gctx_cons with "[] Hv"). iApply (Gctx_shiftV with "G").
+Qed.
+
 (* ---------- The fundamental lemma ---------- *)
 
 Ltac ih := match goal with IH : _ = _ → bi_emp_valid _ |- _ => iApply (IH eq_refl) end.
@@ -316,6 +340,7 @@ Proof.
   - iApply cv_thunk; ih.
   - iApply cv_inj; ih.
   - destruct n; discriminate.
+  - iApply cv_pack; ih.
   - iApply cc_force; ih.
   - iApply cc_lam; ih.
   - iApply cc_app; ih.
@@ -330,6 +355,7 @@ Proof.
   - iApply cc_fix; ih.
   - iApply cc_new; ih.
   - iApply cc_recOSum; ih.
+  - iApply cc_unpack; ih.
 Qed.
 
 End compat.

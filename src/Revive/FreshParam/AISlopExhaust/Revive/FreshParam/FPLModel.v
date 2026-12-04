@@ -69,6 +69,8 @@ Fixpoint iV (A : vty) (δ : ienv) : VR :=
   | TCase A1 => λ p, ∃ n m, ⌜p = (VName n, VName m)⌝ ∗ named n m (iV A1 δ)
   | TOSum => λ p, ∃ n m (R : VR) v v', ⌜p = (VInj (VName n) v, VInj (VName m) v')⌝ ∗
                    named n m R ∗ ▷ □ R (v, v')
+  | TEx A1 => λ p, ∃ (R : VR) (B1 B2 W1 W2 : vty) v v', ⌜p = (VPack B1 W1 v, VPack B2 W2 v')⌝ ∗
+                   iV A1 (iconsV R δ) (v, v')
   end%I
 with iC (B : cty) (δ : ienv) : TR :=
   match B with
@@ -189,6 +191,9 @@ Proof.
   - intros B IH ξv ξc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (E_proper _ _ (IH ξv ξc δ1 δ2 Hv Hc)). reflexivity.
   - intros A1 IH ξv ξc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (named_proper _ _ (IH ξv ξc δ1 δ2 Hv Hc)). reflexivity.
   - intros. reflexivity.
+  - intros A1 IH ξv ξc δ1 δ2 Hv Hc p. cbn.
+    do 7 (apply bi.exist_proper; intros ?). apply bi.sep_proper; [reflexivity |].
+    apply IH; [intros [|n] q; cbn; [reflexivity | apply Hv] | exact Hc].
   - intros n ξv ξc δ1 δ2 Hv Hc p. cbn. rewrite Hc. reflexivity.
   - intros. reflexivity.
   - intros A IHA B IHB ξv ξc δ1 δ2 Hv Hc p. cbn.
@@ -226,6 +231,11 @@ Proof.
   - intros B IH τv τc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (E_proper _ _ (IH τv τc δ1 δ2 Hv Hc)). reflexivity.
   - intros A1 IH τv τc δ1 δ2 Hv Hc p. cbn. setoid_rewrite (named_proper _ _ (IH τv τc δ1 δ2 Hv Hc)). reflexivity.
   - intros. reflexivity.
+  - intros A1 IH τv τc δ1 δ2 Hv Hc p. cbn.
+    do 7 (apply bi.exist_proper; intros ?). apply bi.sep_proper; [reflexivity |].
+    apply IH.
+    + intros [|n] q; cbn; [reflexivity |]. unfold funcomp. rewrite ishift_V. apply Hv.
+    + intros n q. cbn. unfold funcomp. rewrite ishift_C. apply Hc.
   - intros n τv τc δ1 δ2 Hv Hc p. cbn. apply Hc.
   - intros. reflexivity.
   - intros A IHA B IHB τv τc δ1 δ2 Hv Hc p. cbn.
@@ -247,6 +257,13 @@ Qed.
 Lemma ivinst B A δ p : iC (vinst B A) δ p ⊣⊢ iC B (iconsV (iV A δ) δ) p.
 Proof.
   apply (proj2 isubst).
+  - intros [|n] q; cbn; [| reflexivity]. iSplit; iIntros "#H"; [iModIntro; iExact "H" | iExact "H"].
+  - intros n q. reflexivity.
+Qed.
+
+Lemma ieinst A A' δ p : iV (einst A A') δ p ⊣⊢ iV A (iconsV (iV A' δ) δ) p.
+Proof.
+  apply (proj1 isubst).
   - intros [|n] q; cbn; [| reflexivity]. iSplit; iIntros "#H"; [iModIntro; iExact "H" | iExact "H"].
   - intros n q. reflexivity.
 Qed.

@@ -16,6 +16,7 @@ Fixpoint erv (V : vl) : uv :=
   | VPair V W => UPair (erv V) (erv W)
   | VThunk M => UThunk (erc M)
   | VInj _ _ | VName _ => UTru
+  | VPack _ _ V => erv V
   end
 with erc (M : cm) : uc :=
   match M with
@@ -31,6 +32,7 @@ with erc (M : cm) : uc :=
   | Err => UErr
   | Fix _ M => UFix (erc M)
   | New _ _ | RecOSum _ _ _ _ => UErr
+  | Unpack _ _ V M => UApp (ULam (erc M)) (erv V)
   end.
 
 Scheme vl_ind_e := Induction for vl Sort Prop
@@ -64,6 +66,8 @@ Lemma erase_subst_gen :
 Proof.
   apply vl_cm_ind_e; intros; cbn; try reflexivity;
     try (f_equal; eauto using erv_up, erv_upV, erv_upC; fail).
+  (* unpack: under its type and term binders *)
+  f_equal; [f_equal |]; eauto using erv_up, erv_upV, erv_upC.
 Qed.
 
 Lemma erase_subst :
@@ -82,6 +86,9 @@ Proof. unfold vsubst2, usubst2. rewrite (proj2 erase_subst). apply ext_uc; intro
 Lemma erase_tsubstV M A : erc (tsubstV M A) = erc M.
 Proof. unfold tsubstV. rewrite (proj2 erase_subst). apply idSubst_uc; intros n; reflexivity. Qed.
 
+Lemma erase_unpack_subst M A V : erc (unpack_subst M A V) = usubst1 (erc M) (erv V).
+Proof. unfold unpack_subst, usubst1. rewrite (proj2 erase_subst). apply ext_uc; intros [|n]; reflexivity. Qed.
+
 Lemma erase_tsubstC M B : erc (tsubstC M B) = erc M.
 Proof. unfold tsubstC. rewrite (proj2 erase_subst). apply idSubst_uc; intros n; reflexivity. Qed.
 
@@ -93,6 +100,7 @@ Fixpoint ntappV (V : vl) : nat :=
   | VPair V W => ntappV V + ntappV W
   | VThunk M => ntappC M
   | VInj s V => ntappV s + ntappV V
+  | VPack _ _ V => ntappV V
   | _ => 0
   end
 with ntappC (M : cm) : nat :=
@@ -105,6 +113,7 @@ with ntappC (M : cm) : nat :=
   | RecProd V M => ntappV V + ntappC M
   | Err => 0
   | RecOSum s V M N => ntappV s + ntappV V + ntappC M + ntappC N
+  | Unpack _ _ V M => ntappV V + ntappC M
   end.
 
 (* substituting types, and variables for variables, keeps the count *)
@@ -174,6 +183,7 @@ Proof.
   - left. eexists; split; [constructor | constructor].
   - right. split; [reflexivity | cbn; lia].
   - right. split; [reflexivity | cbn; lia].
+  - left. eexists; split; [constructor | rewrite erase_unpack_subst; constructor].
 Qed.
 
 Lemma steps_trans Σ1 M1 Σ2 M2 Σ3 M3 :

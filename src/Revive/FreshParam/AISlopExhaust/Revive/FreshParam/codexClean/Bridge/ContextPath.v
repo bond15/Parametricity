@@ -13,10 +13,11 @@ Fixpoint cpath C : list binder := match C with
  | CAppL K _ | CTAppV K _ | CTAppC K _ | CRecB1 _ K _ | CRecB2 _ _ K | CRecOSum3 _ _ _ K => cpath K
  | CTLamV K => valtype :: cpath K | CTLamC K => comptype :: cpath K
  | CRecProd1 _ K => term :: term :: cpath K
+ | CUnpack0 _ _ V _ => vpath V | CUnpack1 _ _ _ K => valtype :: term :: cpath K
  end
 with vpath V : list binder := match V with
  | VCPairL V _ |VCPairR _ V |VCInjL V _ |VCInjR _ V => vpath V
- | VCThunk K => cpath K end.
+ | VCThunk K => cpath K | VCPack _ _ V => vpath V end.
 
 Definition lift_slot b ζ := match b with
  | term => Close (up_vl_vty (tv ζ)) (up_vl_cty (tc ζ)) (up_vl_vl (val ζ))
@@ -36,12 +37,16 @@ Lemma framed L Γ B :
    L ∣ Γ++[frame_type (vpath V) X] ⊢ B ⇝v V : Δ++[X] ⊢ A).
 Proof.
  apply ctx_typed_ind;intros;cbn [vpath cpath frame_type under_type].
+ all: try (match goal with |- _ ∣ _ ⊢ _ ⇝c CUnpack0 _ _ _ _ : _ ⊢ _ => idtac end;
+           eapply CT_Unpack0; [assumption | eauto | unfold shiftV; rewrite map_app; cbn [map];
+                               rewrite app_comm_cons; apply frame_comp; assumption]).
  all: repeat match goal with
  | H : _ ∣ _ ∣ _ ⊢c _ : _ |- _ => let T := fresh in pose proof (frame_comp _ _ _ [X] _ _ H) as T;clear H; revert T
  | H : _ ∣ _ ∣ _ ⊢v _ : _ |- _ => let T := fresh in pose proof (frame_value _ _ _ [X] _ _ H) as T;clear H; revert T
  end;intros;try solve [constructor|econstructor; first [eassumption|eauto]].
  - apply CT_TLamV. unfold shiftV;rewrite map_app;apply H.
  - apply CT_TLamC. unfold shiftC;rewrite map_app;apply H.
+ - eapply CT_Unpack1; [assumption|eassumption|]. unfold shiftV;rewrite map_app;apply H.
 Qed.
 
 Definition fixes_types ζ := (forall i,tv ζ i=var_vty i) /\ (forall i,tc ζ i=var_cty i).
@@ -57,7 +62,8 @@ Proof. intros [H K];apply idSubst_vty;assumption. Qed.
 Lemma fixed_cty ζ B : fixes_types ζ -> subst_cty (tv ζ) (tc ζ) B = B.
 Proof. intros [H K];apply idSubst_cty;assumption. Qed.
 Fixpoint boundedV n x := match x with
- | var_vl i => i < n | VPair v w | VInj v w => boundedV n v /\ boundedV n w | VThunk m => boundedC n m | _ => True
+ | var_vl i => i < n | VPair v w | VInj v w => boundedV n v /\ boundedV n w | VThunk m => boundedC n m
+ | VPack _ _ v => boundedV n v | _ => True
  end
 with boundedC n m := match m with
  | Force v | Halt v => boundedV n v | Lam _ m | Fix _ m | New _ m => boundedC (S n) m
@@ -65,7 +71,7 @@ with boundedC n m := match m with
  | App m v => boundedC n m /\ boundedV n v | RecB v m k => boundedV n v /\ boundedC n m /\ boundedC n k
  | RecProd v m => boundedV n v /\ boundedC (S (S n)) m
  | RecOSum s v k a => boundedV n s /\ boundedV n v /\ boundedC (S n) k /\ boundedC n a
- | Err => True end.
+ | Err => True | Unpack _ _ v m => boundedV n v /\ boundedC (S n) m end.
 Lemma bounded_typing L :
  (forall S Γ x A, L ∣ S ∣ Γ ⊢v x : A -> boundedV (length Γ) x) /\
  (forall S Γ m B, L ∣ S ∣ Γ ⊢c m : B -> boundedC (length Γ) m).
@@ -88,8 +94,11 @@ Proof.
     eauto 6 using neutral_lift].
  all: match goal with G : neutral ?k ?z |- _ => 
    first [apply fixed_vty;exact (proj1 G)|apply fixed_cty;exact (proj1 G)|
+    exact (fixed_vty (lift_slot valtype z) _ (proj1 (neutral_lift _ valtype _ G)))|
     match goal with IH : forall n ζ, _ -> _ -> _ = _ |- _ =>
-     first [ eapply (IH (S k) (lift_slot term z));[eassumption|exact (neutral_lift _ term _ G)]
+     first [ eapply (IH k z);[eassumption|exact G]
+           | eapply (IH (S k) (lift_slot term z));[eassumption|exact (neutral_lift _ term _ G)]
+           | eapply (IH (S k) (lift_slot term (lift_slot valtype z)));[eassumption|exact (neutral_lift _ term _ (neutral_lift _ valtype _ G))]
            | eapply (IH k (lift_slot valtype z));[eassumption|exact (neutral_lift _ valtype _ G)]
            | eapply (IH k (lift_slot comptype z));[eassumption|exact (neutral_lift _ comptype _ G)]
            | eapply (IH (S (S k)) (lift_slot term (lift_slot term z)));[eassumption|exact (neutral_lift _ term _ (neutral_lift _ term _ G))] ] end] end.
@@ -103,6 +112,16 @@ Proof.
  eapply (proj2 fixed_term);[eapply (proj2 (bounded_typing L));eassumption|exact H]].
 Qed.
 
+(* the body of unpack, under its type and term binders *)
+Lemma typed_neutral_ex L S Γ A m B z : L ∣ S ∣ A :: shiftV Γ ⊢c m : B -> neutral (length Γ) z ->
+  comp (lift_slot term (lift_slot valtype z)) m = m.
+Proof.
+  intros HT G.
+  assert (G' : neutral (length (A :: shiftV Γ)) (lift_slot term (lift_slot valtype z))).
+  { cbn [length]. unfold shiftV. rewrite length_map. exact (neutral_lift _ term _ (neutral_lift _ valtype _ G)). }
+  exact (proj2 (typed_neutral L S (A :: shiftV Γ) _ G') m B HT).
+Qed.
+
 Lemma plugging L Γ B M :
  (forall C Δ D, L ∣ Γ ⊢ B ⇝c C : Δ ⊢ D -> forall ζ, neutral (length Δ) ζ ->
    comp ζ (cplug C M) = cplug C (comp (lift_path (cpath C) ζ) M)) /\
@@ -114,15 +133,22 @@ Proof.
  all: unfold shiftV,shiftC in *; repeat match goal with H : context[length (List.map _ _)] |- _ => rewrite length_map in H end.
  all: match goal with G : neutral ?n ?z |- _ =>
    first [apply fixed_vty;exact (proj1 G) | apply fixed_cty;exact (proj1 G) |
+    exact (fixed_vty (lift_slot valtype z) _ (proj1 (neutral_lift _ valtype _ G))) |
     match goal with IH : forall z, neutral _ z -> _ = _ |- _ =>
       first [exact (IH z G)|exact (IH (lift_slot term z) (neutral_lift _ term _ G))|
+       exact (IH (lift_slot term (lift_slot valtype z)) (neutral_lift _ term _ (neutral_lift _ valtype _ G)))|
+       exact (IH (lift_slot term (lift_slot valtype z))
+                ltac:(cbn [length]; rewrite length_map; exact (neutral_lift _ term _ (neutral_lift _ valtype _ G))))|
        exact (IH (lift_slot valtype z) (neutral_lift _ valtype _ G))|
        exact (IH (lift_slot comptype z) (neutral_lift _ comptype _ G))|
        exact (IH (lift_slot term (lift_slot term z)) (neutral_lift _ term _ (neutral_lift _ term _ G)))] end |
     match goal with HT : ?L ∣ ?S ∣ ?Δ ⊢v ?v : ?A |- _ => exact (proj1 (typed_neutral L S Δ z G) v A HT) end |
+    match goal with HT : ?L ∣ ?S ∣ ?A :: List.map (ren_vty unscoped.shift id) ?Δ ⊢c ?m : ?B |- _ =>
+      exact (typed_neutral_ex L S Δ A m B z HT G) end |
     match goal with HT : ?L ∣ ?S ∣ ?Δ ⊢c ?m : ?B |- _ =>
       first [exact (proj2 (typed_neutral L S Δ z G) m B HT)|
              exact (proj2 (typed_neutral L S Δ _ (neutral_lift _ term _ G)) m B HT)|
+             exact (proj2 (typed_neutral L S Δ _ (neutral_lift _ term _ (neutral_lift _ valtype _ G))) m B HT)|
              exact (proj2 (typed_neutral L S Δ _ (neutral_lift _ term _ (neutral_lift _ term _ G))) m B HT)] end] end.
 Qed.
 Print Assumptions plugging.

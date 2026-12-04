@@ -16,7 +16,7 @@ Fixpoint view m := match m with
 Definition improves p q m n := p ⤳ q \/ (p=q /\ ntappC n<ntappC m).
 Create HintDb onehit.
 Local Hint Constructors vr cr ustep : onehit.
-Local Hint Resolve one two type1 type2 : onehit.
+Local Hint Resolve one two type1 type2 unpack1 : onehit.
 
 Lemma silent L m J n : OpSem.step L m J n -> view m=quiet -> forall R, stable R ->
  forall p, cr R m p -> exists q, improves p q m n /\ cr R n q.
@@ -25,6 +25,7 @@ Proof.
  all: repeat match goal with
  | F:vr _ (VThunk _) _ |- _ => inversion F;subst;clear F
  | F:vr _ (VPair _ _) _ |- _ => inversion F;subst;clear F
+ | F:vr _ (VPack _ _ _) _ |- _ => inversion F;subst;clear F
  | F:vr _ VTru _ |- _ => inversion F;subst;clear F
  | F:vr _ VFls _ |- _ => inversion F;subst;clear F
  | F:cr _ (Lam _ _) _ |- _ => inversion F;subst;clear F

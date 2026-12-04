@@ -32,6 +32,7 @@ Proof.
   - apply (proj1 H).
   - apply andb_true_iff in H2 as [? ?]. apply andb_true_iff; auto.
   - auto.
+  - apply H; [apply plS_upV |]; assumption.
   - apply (proj2 H).
   - apply andb_true_iff in H2 as [? ?]. apply andb_true_iff; auto.
   - apply H; [apply plS_upV |]; assumption.
@@ -73,6 +74,22 @@ Proof.
     rewrite renSubst_vty. symmetry. apply idSubst_vty; reflexivity.
   - intros [|x]; [reflexivity |]. cbn. unfold funcomp.
     rewrite renSubst_cty. symmetry. apply idSubst_cty; reflexivity.
+Qed.
+
+Lemma subst_einst τv τc A A' :
+  subst_vty τv τc (einst A A') = einst (subst_vty (up_vty_vty τv) (up_vty_cty τc) A) (subst_vty τv τc A').
+Proof.
+  unfold einst. rewrite !substSubst_vty. apply ext_vty.
+  - intros [|x]; [reflexivity |]. cbn. unfold funcomp.
+    rewrite renSubst_vty. symmetry. apply idSubst_vty; reflexivity.
+  - intros x. cbn. unfold up_vty_cty, funcomp.
+    rewrite renSubst_cty. symmetry. apply idSubst_cty; reflexivity.
+Qed.
+
+Lemma subst_shiftC_up τv τc B :
+  subst_cty (up_vty_vty τv) (up_vty_cty τc) (ren_cty shift id B) = ren_cty shift id (subst_cty τv τc B).
+Proof.
+  rewrite renSubst_cty, substRen_cty. apply ext_cty; intros n; reflexivity.
 Qed.
 
 Lemma subst_shiftV τv τc A :
@@ -173,6 +190,7 @@ Proof.
   - constructor; auto.
   - econstructor; eauto.
   - constructor; [assumption |]. rewrite nth_error_map, e0. reflexivity.
+  - apply T_Pack; [apply okV_subst; assumption |]. rewrite <- subst_einst. auto.
   - constructor. auto.
   - constructor; [apply okV_subst; assumption |]. apply H; [assumption |]. apply subst_ok_cons, H1.
   - econstructor; eauto.
@@ -193,6 +211,11 @@ Proof.
     apply (subst_ok_cons _ _ _ _ _ _ _ (TCase A)), H1.
   - econstructor; [assumption | eauto | eauto | | eauto].
     apply H1; [assumption |]. apply subst_ok_cons; assumption.
+  - apply T_Unpack with (A := subst_vty (up_vty_vty τv) (up_vty_cty τc) A);
+      [apply okC_subst; assumption | auto |].
+    rewrite <- subst_shiftC_up, <- map_subst_shiftV.
+    apply H0; [apply okS_upV, H1 |]. rewrite map_subst_shiftV.
+    apply subst_ok_cons, subst_ok_shiftV, H2.
 Qed.
 
 (* ---------- The substitutions the semantics performs ---------- *)
@@ -259,6 +282,24 @@ Proof.
   destruct (nth_error Γ x) eqn:Ex; [injection Hx as <- | discriminate]. rewrite E. constructor. exact Ex.
 Qed.
 
+Lemma typed_unpack_subst L Σ Γ M A A' V B :
+  L ∣ shiftV Σ ∣ A :: shiftV Γ ⊢c M : ren_cty shift id B -> okV L A' ->
+  L ∣ Σ ∣ Γ ⊢v V : einst A A' -> L ∣ Σ ∣ Γ ⊢c unpack_subst M A' V : B.
+Proof.
+  intros HM HA HV.
+  assert (E : forall C, subst_vty (scons A' var_vty) var_cty (ren_vty shift id C) = C).
+  { intros C. rewrite renSubst_vty. apply idSubst_vty; reflexivity. }
+  assert (EB : subst_cty (scons A' var_vty) var_cty (ren_cty shift id B) = B).
+  { rewrite renSubst_cty. apply idSubst_cty; reflexivity. }
+  pose proof (proj2 (typed_subst L) _ _ _ _ HM (scons A' var_vty) var_cty (scons V var_vl) Γ (okS_instV L A' HA)) as H.
+  assert (ES : map (subst_vty (scons A' var_vty) var_cty) (shiftV Σ) = Σ).
+  { unfold shiftV. rewrite map_map, (map_ext _ id); [apply map_id | intros; apply E]. }
+  rewrite ES, EB in H. apply H.
+  intros [|x] C Hx; cbn in Hx; [injection Hx as <-; exact HV |].
+  unfold shiftV in Hx. rewrite nth_error_map in Hx.
+  destruct (nth_error Γ x) eqn:Ex; [injection Hx as <- | discriminate]. rewrite E. constructor. exact Ex.
+Qed.
+
 (* ---------- Allocation only extends Σ ---------- *)
 
 Lemma typed_store L :
@@ -270,6 +311,7 @@ Proof.
     apply nth_error_Some. congruence.
   - constructor. unfold shiftV in *. rewrite map_app. apply H.
   - constructor. unfold shiftC in *. rewrite map_app. apply H.
+  - econstructor; [assumption | eauto |]. unfold shiftV in *. rewrite map_app. apply H0.
 Qed.
 
 Lemma step_store Σ M Σ' M' : ⟨Σ ∣ M⟩ ↦ ⟨Σ' ∣ M'⟩ -> exists Σ0, Σ' = Σ ++ Σ0.
@@ -288,6 +330,7 @@ Ltac inv_typed :=
   | H : _ ∣ _ ∣ _ ⊢v VPair _ _ : _ |- _ => inversion H; subst; clear H
   | H : _ ∣ _ ∣ _ ⊢v VInj _ _ : _ |- _ => inversion H; subst; clear H
   | H : _ ∣ _ ∣ _ ⊢v VName _ : _ |- _ => inversion H; subst; clear H
+  | H : _ ∣ _ ∣ _ ⊢v VPack _ _ _ : _ |- _ => inversion H; subst; clear H
   | H : _ ∣ _ ∣ _ ⊢c Lam _ _ : _ |- _ => inversion H; subst; clear H
   | H : _ ∣ _ ∣ _ ⊢c TLamV _ : _ |- _ => inversion H; subst; clear H
   | H : _ ∣ _ ∣ _ ⊢c TLamC _ : _ |- _ => inversion H; subst; clear H
@@ -321,6 +364,7 @@ Proof.
   - inversion HT; subst. inv_typed. constructor. eapply okC_arr; eassumption.
   - inversion HT; subst. inv_typed. constructor. apply okC_subst; [apply okS_instV |]; assumption.
   - inversion HT; subst. inv_typed. constructor. apply okC_subst; [apply okS_instC |]; assumption.
+  - inversion HT; subst. inv_typed. eapply typed_unpack_subst; eassumption.
 Qed.
 
 (* ---------- Progress ---------- *)
@@ -344,6 +388,9 @@ Lemma canon_prod L Σ V A A' : L ∣ Σ ∣ [] ⊢v V : TProd A A' -> exists V1 
 Proof. intros H. inversion H; subst; eauto; no_var. Qed.
 
 Lemma canon_case L Σ V A : L ∣ Σ ∣ [] ⊢v V : TCase A -> exists n, V = VName n.
+Proof. intros H. inversion H; subst; eauto; no_var. Qed.
+
+Lemma canon_ex L Σ V A : L ∣ Σ ∣ [] ⊢v V : TEx A -> exists A0 A' W, V = VPack A0 A' W.
 Proof. intros H. inversion H; subst; eauto; no_var. Qed.
 
 Lemma canon_osum L Σ V : L ∣ Σ ∣ [] ⊢v V : TOSum -> exists n W, V = VInj (VName n) W.
@@ -370,6 +417,7 @@ Proof.
     | Hv : _ ∣ _ ∣ [] ⊢v ?V : TProd _ _ |- _ => destruct (canon_prod _ _ _ _ _ Hv) as [? [? ->]]; clear Hv
     | Hv : _ ∣ _ ∣ [] ⊢v ?V : TOSum |- _ => destruct (canon_osum _ _ _ Hv) as [? [? ->]]; clear Hv
     | Hv : _ ∣ _ ∣ [] ⊢v ?V : TCase _ |- _ => destruct (canon_case _ _ _ _ Hv) as [? ->]; clear Hv
+    | Hv : _ ∣ _ ∣ [] ⊢v ?V : TEx _ |- _ => destruct (canon_ex _ _ _ _ Hv) as [? [? [? ->]]]; clear Hv
     end;
     try (eexists _, _; constructor; fail).
   (* rec_OSum: compare the two names *)

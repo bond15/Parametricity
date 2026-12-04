@@ -89,6 +89,13 @@ Proof. apply (tRV_id (semV A)). Qed.
 Lemma diag_domC B η c d : tRC (semC B) (diag η) c d -> tPC (semC B) η c d.
 Proof. apply (tRC_id (semC B)). Qed.
 
+(* the witness's relation at the identity environment is its PER *)
+Lemma rconsA_diag A η : req (rconsA A (diag η)) (diag (pconsV (tPV (semV A) η) η)).
+Proof.
+  unfold rconsA. repeat split; destruct n; cbn; intros H; try exact H;
+    first [exact (proj1 (tRV_id _ _ _ _) H) | exact (proj2 (tRV_id _ _ _ _) H)].
+Qed.
+
 Theorem fundamental :
   (forall Σ Γ V A, PL ∣ Σ ∣ Γ ⊢v V : A -> forall ρ γ γ', wf ρ -> Grel ρ Γ γ γ' ->
      tRV (semV A) ρ (subst_uv γ (erv V)) (subst_uv γ' (erv V))) /\
@@ -105,6 +112,17 @@ Proof.
     do 2 eexists. split; [reflexivity | split; [reflexivity | apply IH; assumption]].
   - (* inj *) intros; discriminate.
   - (* name *) intros; discriminate.
+  - (* pack: pass the contents to the continuation at the witness's relation *)
+    intros Σ Γ A A' V _ _ IH ρ γ γ' Hρ HG. cbn [erv semV texV tRV].
+    intros P Q S HS HC c d Dc Dd Hcd.
+    assert (Dom : forall η γ0, Grel (diag η) Γ γ0 γ0 ->
+              vdom (tPV (semV A) (pconsV (tPV (semV A') η) η)) (subst_uv γ0 (erv V))).
+    { intros η γ0 HG0. unfold vdom. apply (tRV_id (semV A)).
+      apply (tRV_ext _ _ _ (rconsA_diag A' η)), (sem_einst A A'), IH; [apply wf_diag | exact HG0]. }
+    apply (Hcd _ _ _ (tRV_sat (semV A') ρ Hρ)).
+    + exact (Dom _ _ (Grel_diagL _ _ _ _ HG)).
+    + exact (Dom _ _ (Grel_diagR _ _ _ _ HG)).
+    + apply (sem_einst A A'), IH; assumption.
   - (* force *) intros Σ Γ V B _ IH ρ γ γ' Hρ HG. cbn.
     pose proof (IH ρ γ γ' Hρ HG) as (c & d & E1 & E2 & H).
     pose proof (IH _ _ _ (wf_diag (eL ρ)) (Grel_diagL _ _ _ _ HG)) as (c1 & c2 & F1 & F2 & HL).
@@ -189,6 +207,27 @@ Proof.
       apply per_fix_approx; intros n; apply (Happ n).
   - (* new *) intros; discriminate.
   - (* rec_OSum *) intros; discriminate.
+  - (* unpack: the package's relation, at answer ⟦B̲⟧ρ, against the erased body *)
+    intros Σ Γ V M A B _ _ IHV _ IHM ρ γ γ' Hρ HG. cbn [erc subst_uc].
+    assert (K : forall ρ0 γ0 γ0', wf ρ0 -> Grel ρ0 Γ γ0 γ0' ->
+              contR (semV A) ρ0 (tRC (semC B) ρ0)
+                (ULam (subst_uc (up_uv_uv γ0) (erc M))) (ULam (subst_uc (up_uv_uv γ0') (erc M)))).
+    { intros ρ0 γ0 γ0' H0 HG0 P' Q' R' HR x y Hx Hy Hr.
+      assert (HG1 : Grel (rconsV P' Q' R' ρ0) (A :: shiftV Γ) (scons x γ0) (scons y γ0'))
+        by (apply Grel_cons; [apply Grel_shiftV, HG0 | exact Hr | exact Hx | exact Hy]).
+      apply (rc_expand1 B ρ0 _ _ _ _ H0 (US_Beta _ _) (US_Beta _ _)); rewrite !usubst1_up.
+      - apply (shiftV_PC B P'), (tRC_id (semC (ren_cty shift id B))), IHM;
+          [apply wf_diag | exact (Grel_diagL _ _ _ _ HG1)].
+      - apply (shiftV_PC B Q'), (tRC_id (semC (ren_cty shift id B))), IHM;
+          [apply wf_diag | exact (Grel_diagR _ _ _ _ HG1)].
+      - apply (shiftV_RC B P' Q' R' ρ0), IHM; [apply wf_rconsV; assumption | exact HG1]. }
+    assert (D : forall η γ0, Grel (diag η) Γ γ0 γ0 ->
+              contR (semV A) (diag η) (tPC (semC B) η)
+                (ULam (subst_uc (up_uv_uv γ0) (erc M))) (ULam (subst_uc (up_uv_uv γ0) (erc M)))).
+    { intros η γ0 HG0 P' Q' R' HR x y Hx Hy Hr. apply (tRC_id (semC B)).
+      exact (K _ _ _ (wf_diag η) HG0 P' Q' R' HR x y Hx Hy Hr). }
+    exact (IHV ρ γ γ' Hρ HG _ _ _ (tRC_sat _ ρ Hρ) (tRC_closed _ ρ Hρ) _ _
+             (D _ _ (Grel_diagL _ _ _ _ HG)) (D _ _ (Grel_diagR _ _ _ _ HG)) (K ρ γ γ' Hρ HG)).
 Qed.
 
 (* a closed PL computation is in the PER of its type, at every environment *)

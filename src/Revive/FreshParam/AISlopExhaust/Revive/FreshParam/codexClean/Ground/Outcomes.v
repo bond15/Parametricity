@@ -28,6 +28,12 @@ Lemma sub_betaC τ υ γ M B :
   tsubstC (subst_cm (up_cty_vty τ) (up_cty_cty υ) (up_cty_vl γ) M) (subst_cty τ υ B).
 Proof. rewrite sub_tyC. unfold tsubstC. asimpl. reflexivity. Qed.
 
+Lemma sub_betaU τ υ γ M A V :
+  subst_cm τ υ γ (unpack_subst M A V) =
+  unpack_subst (subst_cm (up_vl_vty (up_vty_vty τ)) (up_vl_cty (up_vty_cty υ)) (up_vl_vl (up_vty_vl γ)) M)
+               (subst_vty τ υ A) (subst_vl τ υ γ V).
+Proof. rewrite sub_unpack. unfold unpack_subst. asimpl. reflexivity. Qed.
+
 Lemma step_instance τ υ γ S M S' N : step S M S' N ->
   forall L, length S = length L -> exists L', length S' = length L' /\
     step L (subst_cm τ υ γ M) L' (subst_cm τ υ γ N).
@@ -35,7 +41,7 @@ Proof.
   induction 1; intros L Hl; cbn [subst_cm subst_vl].
   all: try solve [exists L; split; [assumption|constructor]].
   all: try solve [destruct (IHstep _ Hl) as (L' & He & Hs); exists L'; split; [assumption|constructor; assumption]].
-  all: rewrite ?sub_beta, ?sub_betaV, ?sub_betaC, ?sub_beta2; cbn [subst_cm subst_vl].
+  all: rewrite ?sub_beta, ?sub_betaV, ?sub_betaC, ?sub_beta2, ?sub_betaU; cbn [subst_cm subst_vl].
   all: try solve [exists L; split; [assumption|constructor; assumption]].
   exists (L ++ [subst_vty τ υ A]). split; [rewrite !length_app, Hl; reflexivity|].
   rewrite Hl. constructor.

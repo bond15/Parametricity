@@ -12,6 +12,7 @@ Inductive vty : Type :=
   | TU : cty -> vty
   | TCase : vty -> vty
   | TOSum : vty
+  | TEx : vty -> vty
 with cty : Type :=
   | var_cty : nat -> cty
   | TObs : cty
@@ -44,6 +45,11 @@ Qed.
 Lemma congr_TOSum : TOSum = TOSum.
 Proof.
 exact (eq_refl).
+Qed.
+
+Lemma congr_TEx {s0 : vty} {t0 : vty} (H0 : s0 = t0) : TEx s0 = TEx t0.
+Proof.
+exact (eq_trans eq_refl (ap (fun x => TEx x) H0)).
 Qed.
 
 Lemma congr_TObs : TObs = TObs.
@@ -98,6 +104,7 @@ Fixpoint ren_vty (xi_vty : nat -> nat) (xi_cty : nat -> nat) (s : vty)
   | TU s0 => TU (ren_cty xi_vty xi_cty s0)
   | TCase s0 => TCase (ren_vty xi_vty xi_cty s0)
   | TOSum => TOSum
+  | TEx s0 => TEx (ren_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty) s0)
   end
 with ren_cty (xi_vty : nat -> nat) (xi_cty : nat -> nat) (s : cty) {struct s}
    : cty :=
@@ -142,6 +149,8 @@ Fixpoint subst_vty (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
   | TU s0 => TU (subst_cty sigma_vty sigma_cty s0)
   | TCase s0 => TCase (subst_vty sigma_vty sigma_cty s0)
   | TOSum => TOSum
+  | TEx s0 =>
+      TEx (subst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty) s0)
   end
 with subst_cty (sigma_vty : nat -> vty) (sigma_cty : nat -> cty) (s : cty)
 {struct s} : cty :=
@@ -203,6 +212,10 @@ subst_vty sigma_vty sigma_cty s = s :=
   | TCase s0 =>
       congr_TCase (idSubst_vty sigma_vty sigma_cty Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (idSubst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (upId_vty_vty _ Eq_vty) (upId_vty_cty _ Eq_cty) s0)
   end
 with idSubst_cty (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (Eq_vty : forall x, sigma_vty x = var_vty x)
@@ -276,6 +289,11 @@ ren_vty xi_vty xi_cty s = ren_vty zeta_vty zeta_cty s :=
       congr_TCase
         (extRen_vty xi_vty xi_cty zeta_vty zeta_cty Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (extRen_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (upExtRen_vty_vty _ _ Eq_vty) (upExtRen_vty_cty _ _ Eq_cty) s0)
   end
 with extRen_cty (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (zeta_vty : nat -> nat) (zeta_cty : nat -> nat)
@@ -355,6 +373,11 @@ subst_vty sigma_vty sigma_cty s = subst_vty tau_vty tau_cty s :=
       congr_TCase
         (ext_vty sigma_vty sigma_cty tau_vty tau_cty Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (ext_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty)
+           (upExt_vty_vty _ _ Eq_vty) (upExt_vty_cty _ _ Eq_cty) s0)
   end
 with ext_cty (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (tau_vty : nat -> vty) (tau_cty : nat -> cty)
@@ -438,6 +461,12 @@ ren_vty rho_vty rho_cty s :=
         (compRenRen_vty xi_vty xi_cty zeta_vty zeta_cty rho_vty rho_cty
            Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (compRenRen_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (upRen_vty_vty rho_vty) (upRen_vty_cty rho_cty)
+           (up_ren_ren _ _ _ Eq_vty) Eq_cty s0)
   end
 with compRenRen_cty (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (zeta_vty : nat -> nat) (zeta_cty : nat -> nat) (rho_vty : nat -> nat)
@@ -536,6 +565,12 @@ subst_vty theta_vty theta_cty s :=
         (compRenSubst_vty xi_vty xi_cty tau_vty tau_cty theta_vty theta_cty
            Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (compRenSubst_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty) (up_vty_vty theta_vty)
+           (up_vty_cty theta_cty) (up_ren_subst_vty_vty _ _ _ Eq_vty)
+           (up_ren_subst_vty_cty _ _ _ Eq_cty) s0)
   end
 with compRenSubst_cty (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (tau_vty : nat -> vty) (tau_cty : nat -> cty) (theta_vty : nat -> vty)
@@ -688,6 +723,13 @@ subst_vty theta_vty theta_cty s :=
         (compSubstRen_vty sigma_vty sigma_cty zeta_vty zeta_cty theta_vty
            theta_cty Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (compSubstRen_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (up_vty_vty theta_vty) (up_vty_cty theta_cty)
+           (up_subst_ren_vty_vty _ _ _ _ Eq_vty)
+           (up_subst_ren_vty_cty _ _ _ _ Eq_cty) s0)
   end
 with compSubstRen_cty (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (zeta_vty : nat -> nat) (zeta_cty : nat -> nat) (theta_vty : nat -> vty)
@@ -848,6 +890,12 @@ subst_vty theta_vty theta_cty s :=
         (compSubstSubst_vty sigma_vty sigma_cty tau_vty tau_cty theta_vty
            theta_cty Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (compSubstSubst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty) (up_vty_vty theta_vty)
+           (up_vty_cty theta_cty) (up_subst_subst_vty_vty _ _ _ _ Eq_vty)
+           (up_subst_subst_vty_cty _ _ _ _ Eq_cty) s0)
   end
 with compSubstSubst_cty (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (tau_vty : nat -> vty) (tau_cty : nat -> cty) (theta_vty : nat -> vty)
@@ -1105,6 +1153,12 @@ Fixpoint rinst_inst_vty (xi_vty : nat -> nat) (xi_cty : nat -> nat)
       congr_TCase
         (rinst_inst_vty xi_vty xi_cty sigma_vty sigma_cty Eq_vty Eq_cty s0)
   | TOSum => congr_TOSum
+  | TEx s0 =>
+      congr_TEx
+        (rinst_inst_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (rinstInst_up_vty_vty _ _ Eq_vty)
+           (rinstInst_up_vty_cty _ _ Eq_cty) s0)
   end
 with rinst_inst_cty (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
@@ -1276,6 +1330,7 @@ Inductive vl : Type :=
   | VThunk : cm -> vl
   | VInj : vl -> vl -> vl
   | VName : nat -> vl
+  | VPack : vty -> vty -> vl -> vl
 with cm : Type :=
   | Force : vl -> cm
   | Lam : vty -> cm -> cm
@@ -1290,7 +1345,8 @@ with cm : Type :=
   | Err : cm
   | Fix : cty -> cm -> cm
   | New : vty -> cm -> cm
-  | RecOSum : vl -> vl -> cm -> cm -> cm.
+  | RecOSum : vl -> vl -> cm -> cm -> cm
+  | Unpack : vty -> cty -> vl -> cm -> cm.
 
 Lemma congr_VTru : VTru = VTru.
 Proof.
@@ -1324,6 +1380,16 @@ Qed.
 Lemma congr_VName {s0 : nat} {t0 : nat} (H0 : s0 = t0) : VName s0 = VName t0.
 Proof.
 exact (eq_trans eq_refl (ap (fun x => VName x) H0)).
+Qed.
+
+Lemma congr_VPack {s0 : vty} {s1 : vty} {s2 : vl} {t0 : vty} {t1 : vty}
+  {t2 : vl} (H0 : s0 = t0) (H1 : s1 = t1) (H2 : s2 = t2) :
+  VPack s0 s1 s2 = VPack t0 t1 t2.
+Proof.
+exact (eq_trans
+         (eq_trans (eq_trans eq_refl (ap (fun x => VPack x s1 s2) H0))
+            (ap (fun x => VPack t0 x s2) H1))
+         (ap (fun x => VPack t0 t1 x) H2)).
 Qed.
 
 Lemma congr_Force {s0 : vl} {t0 : vl} (H0 : s0 = t0) : Force s0 = Force t0.
@@ -1422,6 +1488,18 @@ exact (eq_trans
          (ap (fun x => RecOSum t0 t1 t2 x) H3)).
 Qed.
 
+Lemma congr_Unpack {s0 : vty} {s1 : cty} {s2 : vl} {s3 : cm} {t0 : vty}
+  {t1 : cty} {t2 : vl} {t3 : cm} (H0 : s0 = t0) (H1 : s1 = t1) (H2 : s2 = t2)
+  (H3 : s3 = t3) : Unpack s0 s1 s2 s3 = Unpack t0 t1 t2 t3.
+Proof.
+exact (eq_trans
+         (eq_trans
+            (eq_trans (eq_trans eq_refl (ap (fun x => Unpack x s1 s2 s3) H0))
+               (ap (fun x => Unpack t0 x s2 s3) H1))
+            (ap (fun x => Unpack t0 t1 x s3) H2))
+         (ap (fun x => Unpack t0 t1 t2 x) H3)).
+Qed.
+
 Lemma upRen_vty_vl (xi : nat -> nat) : nat -> nat.
 Proof.
 exact (xi).
@@ -1459,6 +1537,9 @@ Fixpoint ren_vl (xi_vty : nat -> nat) (xi_cty : nat -> nat)
   | VInj s0 s1 =>
       VInj (ren_vl xi_vty xi_cty xi_vl s0) (ren_vl xi_vty xi_cty xi_vl s1)
   | VName s0 => VName s0
+  | VPack s0 s1 s2 =>
+      VPack (ren_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty) s0)
+        (ren_vty xi_vty xi_cty s1) (ren_vl xi_vty xi_cty xi_vl s2)
   end
 with ren_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat) (xi_vl : nat -> nat)
 (s : cm) {struct s} : cm :=
@@ -1504,6 +1585,12 @@ with ren_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat) (xi_vl : nat -> nat)
       RecOSum (ren_vl xi_vty xi_cty xi_vl s0) (ren_vl xi_vty xi_cty xi_vl s1)
         (ren_cm (upRen_vl_vty xi_vty) (upRen_vl_cty xi_cty)
            (upRen_vl_vl xi_vl) s2) (ren_cm xi_vty xi_cty xi_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      Unpack (ren_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty) s0)
+        (ren_cty xi_vty xi_cty s1) (ren_vl xi_vty xi_cty xi_vl s2)
+        (ren_cm (upRen_vl_vty (upRen_vty_vty xi_vty))
+           (upRen_vl_cty (upRen_vty_cty xi_cty))
+           (upRen_vl_vl (upRen_vty_vl xi_vl)) s3)
   end.
 
 Lemma up_vty_vl (sigma : nat -> vl) : nat -> vl.
@@ -1545,6 +1632,10 @@ Fixpoint subst_vl (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
       VInj (subst_vl sigma_vty sigma_cty sigma_vl s0)
         (subst_vl sigma_vty sigma_cty sigma_vl s1)
   | VName s0 => VName s0
+  | VPack s0 s1 s2 =>
+      VPack (subst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty) s0)
+        (subst_vty sigma_vty sigma_cty s1)
+        (subst_vl sigma_vty sigma_cty sigma_vl s2)
   end
 with subst_cm (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (sigma_vl : nat -> vl) (s : cm) {struct s} : cm :=
@@ -1595,6 +1686,13 @@ with subst_cm (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
         (subst_vl sigma_vty sigma_cty sigma_vl s1)
         (subst_cm (up_vl_vty sigma_vty) (up_vl_cty sigma_cty)
            (up_vl_vl sigma_vl) s2) (subst_cm sigma_vty sigma_cty sigma_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      Unpack (subst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty) s0)
+        (subst_cty sigma_vty sigma_cty s1)
+        (subst_vl sigma_vty sigma_cty sigma_vl s2)
+        (subst_cm (up_vl_vty (up_vty_vty sigma_vty))
+           (up_vl_cty (up_vty_cty sigma_cty)) (up_vl_vl (up_vty_vl sigma_vl))
+           s3)
   end.
 
 Lemma upId_vty_vl (sigma : nat -> vl) (Eq : forall x, sigma x = var_vl x) :
@@ -1652,6 +1750,12 @@ subst_vl sigma_vty sigma_cty sigma_vl s = s :=
         (idSubst_vl sigma_vty sigma_cty sigma_vl Eq_vty Eq_cty Eq_vl s0)
         (idSubst_vl sigma_vty sigma_cty sigma_vl Eq_vty Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (idSubst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (upId_vty_vty _ Eq_vty) (upId_vty_cty _ Eq_cty) s0)
+        (idSubst_vty sigma_vty sigma_cty Eq_vty Eq_cty s1)
+        (idSubst_vl sigma_vty sigma_cty sigma_vl Eq_vty Eq_cty Eq_vl s2)
   end
 with idSubst_cm (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (sigma_vl : nat -> vl) (Eq_vty : forall x, sigma_vty x = var_vty x)
@@ -1724,6 +1828,17 @@ subst_cm sigma_vty sigma_cty sigma_vl s = s :=
            (up_vl_vl sigma_vl) (upId_vl_vty _ Eq_vty) (upId_vl_cty _ Eq_cty)
            (upId_vl_vl _ Eq_vl) s2)
         (idSubst_cm sigma_vty sigma_cty sigma_vl Eq_vty Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (idSubst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (upId_vty_vty _ Eq_vty) (upId_vty_cty _ Eq_cty) s0)
+        (idSubst_cty sigma_vty sigma_cty Eq_vty Eq_cty s1)
+        (idSubst_vl sigma_vty sigma_cty sigma_vl Eq_vty Eq_cty Eq_vl s2)
+        (idSubst_cm (up_vl_vty (up_vty_vty sigma_vty))
+           (up_vl_cty (up_vty_cty sigma_cty)) (up_vl_vl (up_vty_vl sigma_vl))
+           (upId_vl_vty _ (upId_vty_vty _ Eq_vty))
+           (upId_vl_cty _ (upId_vty_cty _ Eq_cty))
+           (upId_vl_vl _ (upId_vty_vl _ Eq_vl)) s3)
   end.
 
 Lemma upExtRen_vty_vl (xi : nat -> nat) (zeta : nat -> nat)
@@ -1791,6 +1906,14 @@ ren_vl xi_vty xi_cty xi_vl s = ren_vl zeta_vty zeta_cty zeta_vl s :=
         (extRen_vl xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl Eq_vty
            Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (extRen_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (upExtRen_vty_vty _ _ Eq_vty) (upExtRen_vty_cty _ _ Eq_cty) s0)
+        (extRen_vty xi_vty xi_cty zeta_vty zeta_cty Eq_vty Eq_cty s1)
+        (extRen_vl xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl Eq_vty
+           Eq_cty Eq_vl s2)
   end
 with extRen_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (xi_vl : nat -> nat) (zeta_vty : nat -> nat) (zeta_cty : nat -> nat)
@@ -1893,6 +2016,23 @@ ren_cm xi_vty xi_cty xi_vl s = ren_cm zeta_vty zeta_cty zeta_vl s :=
            (upExtRen_vl_vl _ _ Eq_vl) s2)
         (extRen_cm xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl Eq_vty
            Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (extRen_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (upExtRen_vty_vty _ _ Eq_vty) (upExtRen_vty_cty _ _ Eq_cty) s0)
+        (extRen_cty xi_vty xi_cty zeta_vty zeta_cty Eq_vty Eq_cty s1)
+        (extRen_vl xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl Eq_vty
+           Eq_cty Eq_vl s2)
+        (extRen_cm (upRen_vl_vty (upRen_vty_vty xi_vty))
+           (upRen_vl_cty (upRen_vty_cty xi_cty))
+           (upRen_vl_vl (upRen_vty_vl xi_vl))
+           (upRen_vl_vty (upRen_vty_vty zeta_vty))
+           (upRen_vl_cty (upRen_vty_cty zeta_cty))
+           (upRen_vl_vl (upRen_vty_vl zeta_vl))
+           (upExtRen_vl_vty _ _ (upExtRen_vty_vty _ _ Eq_vty))
+           (upExtRen_vl_cty _ _ (upExtRen_vty_cty _ _ Eq_cty))
+           (upExtRen_vl_vl _ _ (upExtRen_vty_vl _ _ Eq_vl)) s3)
   end.
 
 Lemma upExt_vty_vl (sigma : nat -> vl) (tau : nat -> vl)
@@ -1962,6 +2102,14 @@ subst_vl sigma_vty sigma_cty sigma_vl s = subst_vl tau_vty tau_cty tau_vl s
         (ext_vl sigma_vty sigma_cty sigma_vl tau_vty tau_cty tau_vl Eq_vty
            Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (ext_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty)
+           (upExt_vty_vty _ _ Eq_vty) (upExt_vty_cty _ _ Eq_cty) s0)
+        (ext_vty sigma_vty sigma_cty tau_vty tau_cty Eq_vty Eq_cty s1)
+        (ext_vl sigma_vty sigma_cty sigma_vl tau_vty tau_cty tau_vl Eq_vty
+           Eq_cty Eq_vl s2)
   end
 with ext_cm (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (sigma_vl : nat -> vl) (tau_vty : nat -> vty) (tau_cty : nat -> cty)
@@ -2060,6 +2208,21 @@ subst_cm sigma_vty sigma_cty sigma_vl s = subst_cm tau_vty tau_cty tau_vl s
            (upExt_vl_cty _ _ Eq_cty) (upExt_vl_vl _ _ Eq_vl) s2)
         (ext_cm sigma_vty sigma_cty sigma_vl tau_vty tau_cty tau_vl Eq_vty
            Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (ext_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty)
+           (upExt_vty_vty _ _ Eq_vty) (upExt_vty_cty _ _ Eq_cty) s0)
+        (ext_cty sigma_vty sigma_cty tau_vty tau_cty Eq_vty Eq_cty s1)
+        (ext_vl sigma_vty sigma_cty sigma_vl tau_vty tau_cty tau_vl Eq_vty
+           Eq_cty Eq_vl s2)
+        (ext_cm (up_vl_vty (up_vty_vty sigma_vty))
+           (up_vl_cty (up_vty_cty sigma_cty)) (up_vl_vl (up_vty_vl sigma_vl))
+           (up_vl_vty (up_vty_vty tau_vty)) (up_vl_cty (up_vty_cty tau_cty))
+           (up_vl_vl (up_vty_vl tau_vl))
+           (upExt_vl_vty _ _ (upExt_vty_vty _ _ Eq_vty))
+           (upExt_vl_cty _ _ (upExt_vty_cty _ _ Eq_cty))
+           (upExt_vl_vl _ _ (upExt_vty_vl _ _ Eq_vl)) s3)
   end.
 
 Lemma up_ren_ren_vty_vl (xi : nat -> nat) (zeta : nat -> nat)
@@ -2131,6 +2294,16 @@ ren_vl rho_vty rho_cty rho_vl s :=
         (compRenRen_vl xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl rho_vty
            rho_cty rho_vl Eq_vty Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (compRenRen_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (upRen_vty_vty rho_vty) (upRen_vty_cty rho_cty)
+           (up_ren_ren _ _ _ Eq_vty) Eq_cty s0)
+        (compRenRen_vty xi_vty xi_cty zeta_vty zeta_cty rho_vty rho_cty
+           Eq_vty Eq_cty s1)
+        (compRenRen_vl xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl rho_vty
+           rho_cty rho_vl Eq_vty Eq_cty Eq_vl s2)
   end
 with compRenRen_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (xi_vl : nat -> nat) (zeta_vty : nat -> nat) (zeta_cty : nat -> nat)
@@ -2245,6 +2418,26 @@ ren_cm rho_vty rho_cty rho_vl s :=
            Eq_vty Eq_cty (up_ren_ren _ _ _ Eq_vl) s2)
         (compRenRen_cm xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl rho_vty
            rho_cty rho_vl Eq_vty Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (compRenRen_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (upRen_vty_vty rho_vty) (upRen_vty_cty rho_cty)
+           (up_ren_ren _ _ _ Eq_vty) Eq_cty s0)
+        (compRenRen_cty xi_vty xi_cty zeta_vty zeta_cty rho_vty rho_cty
+           Eq_vty Eq_cty s1)
+        (compRenRen_vl xi_vty xi_cty xi_vl zeta_vty zeta_cty zeta_vl rho_vty
+           rho_cty rho_vl Eq_vty Eq_cty Eq_vl s2)
+        (compRenRen_cm (upRen_vl_vty (upRen_vty_vty xi_vty))
+           (upRen_vl_cty (upRen_vty_cty xi_cty))
+           (upRen_vl_vl (upRen_vty_vl xi_vl))
+           (upRen_vl_vty (upRen_vty_vty zeta_vty))
+           (upRen_vl_cty (upRen_vty_cty zeta_cty))
+           (upRen_vl_vl (upRen_vty_vl zeta_vl))
+           (upRen_vl_vty (upRen_vty_vty rho_vty))
+           (upRen_vl_cty (upRen_vty_cty rho_cty))
+           (upRen_vl_vl (upRen_vty_vl rho_vl)) (up_ren_ren _ _ _ Eq_vty)
+           Eq_cty (up_ren_ren _ _ _ Eq_vl) s3)
   end.
 
 Lemma up_ren_subst_vty_vl (xi : nat -> nat) (tau : nat -> vl)
@@ -2316,6 +2509,16 @@ subst_vl theta_vty theta_cty theta_vl s :=
         (compRenSubst_vl xi_vty xi_cty xi_vl tau_vty tau_cty tau_vl theta_vty
            theta_cty theta_vl Eq_vty Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (compRenSubst_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty) (up_vty_vty theta_vty)
+           (up_vty_cty theta_cty) (up_ren_subst_vty_vty _ _ _ Eq_vty)
+           (up_ren_subst_vty_cty _ _ _ Eq_cty) s0)
+        (compRenSubst_vty xi_vty xi_cty tau_vty tau_cty theta_vty theta_cty
+           Eq_vty Eq_cty s1)
+        (compRenSubst_vl xi_vty xi_cty xi_vl tau_vty tau_cty tau_vl theta_vty
+           theta_cty theta_vl Eq_vty Eq_cty Eq_vl s2)
   end
 with compRenSubst_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (xi_vl : nat -> nat) (tau_vty : nat -> vty) (tau_cty : nat -> cty)
@@ -2435,6 +2638,25 @@ subst_cm theta_vty theta_cty theta_vl s :=
            (up_ren_subst_vl_vl _ _ _ Eq_vl) s2)
         (compRenSubst_cm xi_vty xi_cty xi_vl tau_vty tau_cty tau_vl theta_vty
            theta_cty theta_vl Eq_vty Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (compRenSubst_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty) (up_vty_vty theta_vty)
+           (up_vty_cty theta_cty) (up_ren_subst_vty_vty _ _ _ Eq_vty)
+           (up_ren_subst_vty_cty _ _ _ Eq_cty) s0)
+        (compRenSubst_cty xi_vty xi_cty tau_vty tau_cty theta_vty theta_cty
+           Eq_vty Eq_cty s1)
+        (compRenSubst_vl xi_vty xi_cty xi_vl tau_vty tau_cty tau_vl theta_vty
+           theta_cty theta_vl Eq_vty Eq_cty Eq_vl s2)
+        (compRenSubst_cm (upRen_vl_vty (upRen_vty_vty xi_vty))
+           (upRen_vl_cty (upRen_vty_cty xi_cty))
+           (upRen_vl_vl (upRen_vty_vl xi_vl))
+           (up_vl_vty (up_vty_vty tau_vty)) (up_vl_cty (up_vty_cty tau_cty))
+           (up_vl_vl (up_vty_vl tau_vl)) (up_vl_vty (up_vty_vty theta_vty))
+           (up_vl_cty (up_vty_cty theta_cty)) (up_vl_vl (up_vty_vl theta_vl))
+           (up_ren_subst_vl_vty _ _ _ (up_ren_subst_vty_vty _ _ _ Eq_vty))
+           (up_ren_subst_vl_cty _ _ _ (up_ren_subst_vty_cty _ _ _ Eq_cty))
+           (up_ren_subst_vl_vl _ _ _ (up_ren_subst_vty_vl _ _ _ Eq_vl)) s3)
   end.
 
 Lemma up_subst_ren_vty_vl (sigma : nat -> vl) (zeta_vty : nat -> nat)
@@ -2590,6 +2812,17 @@ subst_vl theta_vty theta_cty theta_vl s :=
         (compSubstRen_vl sigma_vty sigma_cty sigma_vl zeta_vty zeta_cty
            zeta_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (compSubstRen_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (up_vty_vty theta_vty) (up_vty_cty theta_cty)
+           (up_subst_ren_vty_vty _ _ _ _ Eq_vty)
+           (up_subst_ren_vty_cty _ _ _ _ Eq_cty) s0)
+        (compSubstRen_vty sigma_vty sigma_cty zeta_vty zeta_cty theta_vty
+           theta_cty Eq_vty Eq_cty s1)
+        (compSubstRen_vl sigma_vty sigma_cty sigma_vl zeta_vty zeta_cty
+           zeta_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s2)
   end
 with compSubstRen_cm (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (sigma_vl : nat -> vl) (zeta_vty : nat -> nat) (zeta_cty : nat -> nat)
@@ -2721,6 +2954,28 @@ subst_cm theta_vty theta_cty theta_vl s :=
            (up_subst_ren_vl_vl _ _ _ _ _ Eq_vl) s2)
         (compSubstRen_cm sigma_vty sigma_cty sigma_vl zeta_vty zeta_cty
            zeta_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (compSubstRen_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (upRen_vty_vty zeta_vty) (upRen_vty_cty zeta_cty)
+           (up_vty_vty theta_vty) (up_vty_cty theta_cty)
+           (up_subst_ren_vty_vty _ _ _ _ Eq_vty)
+           (up_subst_ren_vty_cty _ _ _ _ Eq_cty) s0)
+        (compSubstRen_cty sigma_vty sigma_cty zeta_vty zeta_cty theta_vty
+           theta_cty Eq_vty Eq_cty s1)
+        (compSubstRen_vl sigma_vty sigma_cty sigma_vl zeta_vty zeta_cty
+           zeta_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s2)
+        (compSubstRen_cm (up_vl_vty (up_vty_vty sigma_vty))
+           (up_vl_cty (up_vty_cty sigma_cty)) (up_vl_vl (up_vty_vl sigma_vl))
+           (upRen_vl_vty (upRen_vty_vty zeta_vty))
+           (upRen_vl_cty (upRen_vty_cty zeta_cty))
+           (upRen_vl_vl (upRen_vty_vl zeta_vl))
+           (up_vl_vty (up_vty_vty theta_vty))
+           (up_vl_cty (up_vty_cty theta_cty)) (up_vl_vl (up_vty_vl theta_vl))
+           (up_subst_ren_vl_vty _ _ _ _ (up_subst_ren_vty_vty _ _ _ _ Eq_vty))
+           (up_subst_ren_vl_cty _ _ _ _ (up_subst_ren_vty_cty _ _ _ _ Eq_cty))
+           (up_subst_ren_vl_vl _ _ _ _ _
+              (up_subst_ren_vty_vl _ _ _ _ _ Eq_vl)) s3)
   end.
 
 Lemma up_subst_subst_vty_vl (sigma : nat -> vl) (tau_vty : nat -> vty)
@@ -2883,6 +3138,16 @@ subst_vl theta_vty theta_cty theta_vl s :=
         (compSubstSubst_vl sigma_vty sigma_cty sigma_vl tau_vty tau_cty
            tau_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (compSubstSubst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty) (up_vty_vty theta_vty)
+           (up_vty_cty theta_cty) (up_subst_subst_vty_vty _ _ _ _ Eq_vty)
+           (up_subst_subst_vty_cty _ _ _ _ Eq_cty) s0)
+        (compSubstSubst_vty sigma_vty sigma_cty tau_vty tau_cty theta_vty
+           theta_cty Eq_vty Eq_cty s1)
+        (compSubstSubst_vl sigma_vty sigma_cty sigma_vl tau_vty tau_cty
+           tau_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s2)
   end
 with compSubstSubst_cm (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
 (sigma_vl : nat -> vl) (tau_vty : nat -> vty) (tau_cty : nat -> cty)
@@ -3008,6 +3273,27 @@ subst_cm theta_vty theta_cty theta_vl s :=
            (up_subst_subst_vl_vl _ _ _ _ _ Eq_vl) s2)
         (compSubstSubst_cm sigma_vty sigma_cty sigma_vl tau_vty tau_cty
            tau_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (compSubstSubst_vty (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (up_vty_vty tau_vty) (up_vty_cty tau_cty) (up_vty_vty theta_vty)
+           (up_vty_cty theta_cty) (up_subst_subst_vty_vty _ _ _ _ Eq_vty)
+           (up_subst_subst_vty_cty _ _ _ _ Eq_cty) s0)
+        (compSubstSubst_cty sigma_vty sigma_cty tau_vty tau_cty theta_vty
+           theta_cty Eq_vty Eq_cty s1)
+        (compSubstSubst_vl sigma_vty sigma_cty sigma_vl tau_vty tau_cty
+           tau_vl theta_vty theta_cty theta_vl Eq_vty Eq_cty Eq_vl s2)
+        (compSubstSubst_cm (up_vl_vty (up_vty_vty sigma_vty))
+           (up_vl_cty (up_vty_cty sigma_cty)) (up_vl_vl (up_vty_vl sigma_vl))
+           (up_vl_vty (up_vty_vty tau_vty)) (up_vl_cty (up_vty_cty tau_cty))
+           (up_vl_vl (up_vty_vl tau_vl)) (up_vl_vty (up_vty_vty theta_vty))
+           (up_vl_cty (up_vty_cty theta_cty)) (up_vl_vl (up_vty_vl theta_vl))
+           (up_subst_subst_vl_vty _ _ _ _
+              (up_subst_subst_vty_vty _ _ _ _ Eq_vty))
+           (up_subst_subst_vl_cty _ _ _ _
+              (up_subst_subst_vty_cty _ _ _ _ Eq_cty))
+           (up_subst_subst_vl_vl _ _ _ _ _
+              (up_subst_subst_vty_vl _ _ _ _ _ Eq_vl)) s3)
   end.
 
 Lemma renRen_vl (xi_vty : nat -> nat) (xi_cty : nat -> nat)
@@ -3282,6 +3568,15 @@ Fixpoint rinst_inst_vl (xi_vty : nat -> nat) (xi_cty : nat -> nat)
         (rinst_inst_vl xi_vty xi_cty xi_vl sigma_vty sigma_cty sigma_vl
            Eq_vty Eq_cty Eq_vl s1)
   | VName s0 => congr_VName (eq_refl s0)
+  | VPack s0 s1 s2 =>
+      congr_VPack
+        (rinst_inst_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (rinstInst_up_vty_vty _ _ Eq_vty)
+           (rinstInst_up_vty_cty _ _ Eq_cty) s0)
+        (rinst_inst_vty xi_vty xi_cty sigma_vty sigma_cty Eq_vty Eq_cty s1)
+        (rinst_inst_vl xi_vty xi_cty xi_vl sigma_vty sigma_cty sigma_vl
+           Eq_vty Eq_cty Eq_vl s2)
   end
 with rinst_inst_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat)
 (xi_vl : nat -> nat) (sigma_vty : nat -> vty) (sigma_cty : nat -> cty)
@@ -3384,6 +3679,23 @@ with rinst_inst_cm (xi_vty : nat -> nat) (xi_cty : nat -> nat)
            (rinstInst_up_vl_cty _ _ Eq_cty) (rinstInst_up_vl_vl _ _ Eq_vl) s2)
         (rinst_inst_cm xi_vty xi_cty xi_vl sigma_vty sigma_cty sigma_vl
            Eq_vty Eq_cty Eq_vl s3)
+  | Unpack s0 s1 s2 s3 =>
+      congr_Unpack
+        (rinst_inst_vty (upRen_vty_vty xi_vty) (upRen_vty_cty xi_cty)
+           (up_vty_vty sigma_vty) (up_vty_cty sigma_cty)
+           (rinstInst_up_vty_vty _ _ Eq_vty)
+           (rinstInst_up_vty_cty _ _ Eq_cty) s0)
+        (rinst_inst_cty xi_vty xi_cty sigma_vty sigma_cty Eq_vty Eq_cty s1)
+        (rinst_inst_vl xi_vty xi_cty xi_vl sigma_vty sigma_cty sigma_vl
+           Eq_vty Eq_cty Eq_vl s2)
+        (rinst_inst_cm (upRen_vl_vty (upRen_vty_vty xi_vty))
+           (upRen_vl_cty (upRen_vty_cty xi_cty))
+           (upRen_vl_vl (upRen_vty_vl xi_vl))
+           (up_vl_vty (up_vty_vty sigma_vty))
+           (up_vl_cty (up_vty_cty sigma_cty)) (up_vl_vl (up_vty_vl sigma_vl))
+           (rinstInst_up_vl_vty _ _ (rinstInst_up_vty_vty _ _ Eq_vty))
+           (rinstInst_up_vl_cty _ _ (rinstInst_up_vty_cty _ _ Eq_cty))
+           (rinstInst_up_vl_vl _ _ (rinstInst_up_vty_vl _ _ Eq_vl)) s3)
   end.
 
 Lemma rinstInst'_vl (xi_vty : nat -> nat) (xi_cty : nat -> nat)

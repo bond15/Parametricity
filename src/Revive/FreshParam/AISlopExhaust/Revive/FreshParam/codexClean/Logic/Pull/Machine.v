@@ -26,7 +26,7 @@ Definition ordinary m n := step [] m [] n /\ cast_cost m=0.
 Lemma ordinary_under f m n : ordinary m n -> forall L, step L (atomsC f m) L (atomsC f n).
 Proof.
  intros [H E]. remember [] as a in H at 1; remember [] as b in H at 1.
- induction H; intros; cbn in *; rewrite ?atoms_vsubst1,?atoms_vsubst2,?atoms_tsubstV,?atoms_tsubstC;
+ induction H; intros; cbn in *; rewrite ?atoms_vsubst1,?atoms_vsubst2,?atoms_tsubstV,?atoms_tsubstC,?atoms_unpack_subst;
    try discriminate; try solve [constructor]; try solve [constructor; apply IHstep; assumption].
  apply (f_equal (@length vty)) in Heqb. rewrite length_app in Heqb;cbn in Heqb;lia.
 Qed.

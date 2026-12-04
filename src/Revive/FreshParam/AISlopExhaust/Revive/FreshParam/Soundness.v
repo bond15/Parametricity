@@ -612,6 +612,63 @@ Proof.
       exact (proj2 (proj2 agree B ρ η γ δ _ _ Hw Hσ Hc Hd) Hr).
 Qed.
 
+(* ---------- ∃ ---------- *)
+
+Lemma erase_repack A M : erc (repack A M) = erc M.
+Proof. unfold repack. rewrite (proj2 erase_subst). apply idSubst_uc; intros [|n]; reflexivity. Qed.
+
+Lemma sound_BetaEx Γ Δ Φ A A' V M B :
+  plC B = true -> plV A' = true -> Γ ⊢PLv V : einst A A' -> A :: shiftV Γ ⊢PLc M : ren_cty shift id B ->
+  valid Γ Δ Φ (PEqC B (Unpack A B (VPack A A' V) M) (unpack_subst M A' V)).
+Proof.
+  intros _ HA HV HM. peqc.
+  pose proof (fund_comp _ _ _ _ _ _ (typed_unpack_subst PL [] Γ M A A' V B HM HA HV) HG) as H.
+  rewrite erase_unpack_subst, sub1 in *. cbn [erc erv subst_uc subst_uv].
+  exact (per_expand _ _ _ _ _ (beta_step _ _ _) (USt_refl _) H).
+Qed.
+
+Lemma sound_EtaEx Γ Δ Φ A V M B :
+  plC B = true -> Γ ⊢PLv V : TEx A -> TEx A :: Γ ⊢PLc M : B ->
+  valid Γ Δ Φ (PEqC B (vsubst1 M V) (Unpack A B V (repack A M))).
+Proof.
+  intros _ HV HM. peqc.
+  pose proof (fund_comp _ _ _ _ _ _ (typed_vsubst1 PL [] Γ _ M B V HM HV) HG) as H.
+  rewrite erase_vsubst1, sub1 in *. cbn [erc subst_uc]. rewrite erase_repack.
+  exact (per_expand _ _ _ _ _ (USt_refl _) (beta_step _ _ _) H).
+Qed.
+
+Lemma sound_XiUnpack Γ Δ Φ A V M N B :
+  plC B = true -> Γ ⊢PLv V : TEx A ->
+  A :: shiftV Γ ⨾ shiftLV Δ ⊢ₗ PEqC (ren_cty shift id B) M N : LProp ->
+  valid (A :: shiftV Γ) (shiftLV Δ) (map (fun φ => lift_vl (lift_vty φ)) Φ) (PEqC (ren_cty shift id B) M N) ->
+  valid Γ Δ Φ (PEqC B (Unpack A B V M) (Unpack A B V N)).
+Proof.
+  intros _ HV HT H η γ δ Hw HG HD HΦ. destruct (PEqC_typed _ _ _ _ _ HT) as [HM HN].
+  apply holds_PEqC. cbn [erc subst_uc].
+  set (P := tPC (semC B) η).
+  (* a body, run on related contents, gives P-related results *)
+  assert (FM : forall K, A :: shiftV Γ ⊢PLc K : ren_cty shift id B ->
+            contR (semV A) (diag η) P (ULam (subst_uc (up_uv_uv γ) (erc K))) (ULam (subst_uc (up_uv_uv γ) (erc K)))).
+  { intros K HK P' Q' R' HR x y Hx Hy Hr.
+    set (ρ := rconsV P' Q' R' (diag η)).
+    assert (Hρ : wf ρ) by (apply wf_rconsV; [exact HR | apply wf_diag]).
+    apply (per_expand _ _ _ _ _ (beta_step _ _ _) (beta_step _ _ _)).
+    apply (tRC_id (semC B)), (shiftV_RC B P' Q' R' (diag η)).
+    apply (proj2 fundamental _ _ _ _ HK ρ _ _ Hρ).
+    apply Grel_cons; [apply Grel_shiftV, GrelP_Grel, HG | exact Hr | exact Hx | exact Hy]. }
+  assert (Hcd : contR (semV A) (diag η) P (ULam (subst_uc (up_uv_uv γ) (erc M))) (ULam (subst_uc (up_uv_uv γ) (erc N)))).
+  { intros P' Q' R' HR x y Hx Hy Hr.
+    assert (Hxx : P (UApp (ULam (subst_uc (up_uv_uv γ) (erc M))) x) (UApp (ULam (subst_uc (up_uv_uv γ) (erc N))) x)).
+    { apply (per_expand _ _ _ _ _ (beta_step _ _ _) (beta_step _ _ _)).
+      apply (shiftV_PC B P' η).
+      apply (proj1 (holds_PEqC (pconsV P' η) (scons x γ) δ _ M N)), H;
+        [exact Hw | apply GrelP_cons; [apply GrelP_shiftV, HG | exact Hx] | apply DrelP_shiftV, HD |].
+      apply (hyps_map (fun φ => lift_vl (lift_vty φ)) Φ (holds η γ δ)); [| exact HΦ].
+      intros ψ. rewrite (holds_lift_vl _ _ _ _ _ Hw). apply holds_lift_vty, Hw. }
+    exact (cper_trans _ _ _ _ Hxx (FM N HN P' Q' R' HR x y Hx Hy Hr)). }
+  exact (fund_val _ _ _ _ _ _ HV HG P P P (csat_per P) (closedR_per P) _ _ (FM M HM) (FM N HN) Hcd).
+Qed.
+
 (* ---------- Soundness ---------- *)
 
 Theorem soundness Γ Δ Φ φ : Γ ⨾ Δ ⨾ Φ ⊩ φ -> valid Γ Δ Φ φ.
@@ -663,4 +720,7 @@ Proof.
   - apply sound_AdmEq; assumption.
   - apply sound_FixInd; assumption.
   - apply sound_CompRel; assumption.
+  - eapply sound_BetaEx; eassumption.
+  - eapply sound_EtaEx; eassumption.
+  - eapply sound_XiUnpack; eassumption.
 Qed.

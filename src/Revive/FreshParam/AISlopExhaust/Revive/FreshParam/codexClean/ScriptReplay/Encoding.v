@@ -49,6 +49,7 @@ Inductive vr (R:nat->uv->Prop) : vl -> uv -> Prop :=
 | v_thunk m n : cr R m n -> vr R (VThunk m) (UThunk n)
 | v_name i v : R i v -> vr R (VName i) v
 | v_inj s t v w : vr R s t -> vr R v w -> vr R (VInj s v) (packet t w)
+| v_pack A A' v w : vr R v w -> vr R (VPack A A' v) w
 with cr (R:nat->uv->Prop) : cm -> uc -> Prop :=
 | c_force v w : vr R v w -> cr R (Force v) (UForce w)
 | c_lam X m n : cr R m n -> cr R (Lam X m) (ULam n)
@@ -63,7 +64,8 @@ with cr (R:nat->uv->Prop) : cm -> uc -> Prop :=
 | c_halt v w : vr R v w -> cr R (Halt v) (UHalt w)
 | c_err : cr R Err UErr
 | c_new A m n : cr R m n -> cr R (New A m) (fresh n)
-| c_match a s v p m n b c : vr R a s -> vr R v p -> cr R m n -> cr R b c -> cr R (RecOSum a v m b) (request s p n c).
+| c_match a s v p m n b c : vr R a s -> vr R v p -> cr R m n -> cr R b c -> cr R (RecOSum a v m b) (request s p n c)
+| c_unpack A B v w m n : vr R v w -> cr R m n -> cr R (Unpack A B v m) (UApp (ULam n) w).
 Scheme vr_ind' := Induction for vr Sort Prop with cr_ind' := Induction for cr Sort Prop.
 Combined Scheme vrcr from vr_ind',cr_ind'.
 Lemma grow R T : extension R T -> (forall v w, vr R v w -> vr T v w) /\ (forall m n, cr R m n -> cr T m n).
@@ -124,6 +126,8 @@ Lemma one m n v w : cr R m n -> vr R v w -> cr R (vsubst1 m v) (usubst1 n w).
 Proof. intros H T;apply (proj2 substituted);[exact H|intros [|i];[exact T|constructor]]. Qed.
 Lemma two m n v w t u : cr R m n -> vr R v w -> vr R t u -> cr R (vsubst2 m v t) (usubst2 n w u).
 Proof. intros H T V;apply (proj2 substituted);[exact H|intros [|[|i]];[exact V|exact T|constructor]]. Qed.
+Lemma unpack1 m n v w A : cr R m n -> vr R v w -> cr R (unpack_subst m A v) (usubst1 n w).
+Proof. intros H T;apply (proj2 substituted);[exact H|intros [|i];[exact T|constructor]]. Qed.
 Lemma type1 m n A : cr R m n -> cr R (tsubstV m A) n.
 Proof. intro H;rewrite <-(instId'_uc n);apply (proj2 substituted);[exact H|intros i;constructor]. Qed.
 Lemma type2 m n B : cr R m n -> cr R (tsubstC m B) n.
@@ -133,13 +137,14 @@ End substitutions.
 (* A well-typed closed source exposes no free term variables. *)
 Fixpoint scopedV d x := match x with
  | var_vl i => i<d | VPair v w | VInj v w => scopedV d v /\ scopedV d w
- | VThunk m => scopedC d m | _ => True end
+ | VThunk m => scopedC d m | VPack _ _ v => scopedV d v | _ => True end
 with scopedC d m := match m with
  | Force v | Halt v => scopedV d v | Lam _ m | New _ m | Fix _ m => scopedC (S d) m
  | TLamV m | TLamC m | TAppV m _ | TAppC m _ => scopedC d m
  | App m v => scopedC d m /\ scopedV d v | RecB v m n => scopedV d v /\ scopedC d m /\ scopedC d n
  | RecProd v m => scopedV d v /\ scopedC (S(S d)) m
- | RecOSum a p m n => scopedV d a /\ scopedV d p /\ scopedC (S d) m /\ scopedC d n | Err => True end.
+ | RecOSum a p m n => scopedV d a /\ scopedV d p /\ scopedC (S d) m /\ scopedC d n | Err => True
+ | Unpack _ _ v m => scopedV d v /\ scopedC (S d) m end.
 Lemma typed_support L :
  (forall S G v A, L ∣ S ∣ G ⊢v v:A -> scopedV (length G) v) /\
  (forall S G m B, L ∣ S ∣ G ⊢c m:B -> scopedC (length G) m).
@@ -154,7 +159,7 @@ Proof.
  apply vrcr;intros;cbn [scopedV scopedC] in *;cbn [subst_uv subst_uc];rewrite ?fresh_sub,?packet_sub,?request_sub;
  repeat match goal with H:_ /\ _ |- _ => destruct H end;
  try solve [auto|apply S;assumption|f_equal;eauto using fixes_up].
- exact (S i v r e).
+ all: first [exact (S _ _ r e) | solve [f_equal; [f_equal|]; eauto using fixes_up] | eauto].
 Qed.
 Lemma closed_value R (S:stable R) v w : scopedV 0 v -> vr R v w -> closedV w.
 Proof. intros H T e;eapply (proj1 (support _ S));[exact T|exact H|intros i F;lia]. Qed.

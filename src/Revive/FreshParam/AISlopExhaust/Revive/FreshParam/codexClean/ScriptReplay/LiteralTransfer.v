@@ -31,6 +31,8 @@ Fixpoint contextC (C : cctx) (p : uc) : uc :=
   | CRecOSum1 s C m n => request (emitV s) (contextV C p) (emitC m) (emitC n)
   | CRecOSum2 s v C n => request (emitV s) (emitV v) (contextC C p) (emitC n)
   | CRecOSum3 s v m C => request (emitV s) (emitV v) (emitC m) (contextC C p)
+  | CUnpack0 _ _ C m => UApp (ULam (emitC m)) (contextV C p)
+  | CUnpack1 _ _ v C => UApp (ULam (contextC C p)) (emitV v)
   end
 with contextV (C : vctx) (p : uc) : uv :=
   match C with
@@ -39,6 +41,7 @@ with contextV (C : vctx) (p : uc) : uv :=
   | VCThunk C => UThunk (contextC C p)
   | VCInjL C v => packet (contextV C p) (emitV v)
   | VCInjR s C => packet (emitV s) (contextV C p)
+  | VCPack _ _ C => contextV C p
   end.
 
 Lemma interpret_plug m :
@@ -59,12 +62,13 @@ Proof.
  | T:FPL ∣ [] ∣ _ ⊢c _:_ |- _ => pose proof (proj2 self _ _ _ _ T eq_refl);clear T
  | T:FPL ∣ [] ∣ _ ⊢v _:_ |- _ => pose proof (proj1 self _ _ _ _ T eq_refl);clear T
  end;
- unfold output,input in *; cbn [contextC contextV handleG handleV handleC] in *;rewrite ?hvinst,?hcinst,?VG,?CG in *.
+ unfold output,input in *; cbn [contextC contextV handleG handleV handleC] in *;rewrite ?hvinst,?hcinst,?heinst,?hshiftV,?VG,?CG in *.
  all: first [assumption | apply c_force;assumption | apply c_lam;assumption | eapply c_app;eassumption |
   apply c_tlamV;assumption | apply c_tappV;assumption | apply c_tlamC;assumption | apply c_tappC;assumption |
   apply c_recB;assumption | eapply c_recProd;eassumption | apply c_halt;assumption | apply c_fix;assumption |
   eapply emit_new;eassumption | eapply emit_match;eassumption | eapply emit_inj;eassumption |
-  apply v_pair;assumption | apply v_thunk;assumption ].
+  apply v_pair;assumption | apply v_thunk;assumption | eapply v_pack;eassumption |
+  eapply c_unpack;[eassumption|rewrite <-VG;eassumption] ].
 Qed.
 
 Lemma model_pair G B m n : G ⊢PLc n:B ->

@@ -52,14 +52,15 @@ Lemma self :
 Proof.
  apply typed_ind;intros;subst;
  repeat match goal with H : [] = [] -> _ |- _ => specialize (H eq_refl) end;
- unfold input,output in *;cbn [emitV emitC handleV handleC handleG] in *;rewrite ?VG,?CG,?hvinst,?hcinst in *.
+ unfold input,output in *;cbn [emitV emitC handleV handleC handleG] in *;rewrite ?VG,?CG,?hvinst,?hcinst,?heinst,?hshiftV in *.
  all: try solve [apply input_var;assumption|apply raw_true|apply raw_false|apply raw_err|eapply v_pair;eassumption|
   apply v_thunk;assumption|eapply emit_inj;eassumption|apply c_force;assumption|apply c_lam;assumption|
   eapply c_app;eassumption|apply c_tlamV;assumption|apply c_tappV;assumption|apply c_tlamC;assumption|
   apply c_tappC;assumption|apply c_recB;assumption|eapply c_recProd;eassumption|apply c_halt;assumption|
-  apply c_fix;assumption|apply emit_new;assumption|eapply emit_match;eassumption].
+  apply c_fix;assumption|apply emit_new;assumption|eapply v_pack;eassumption|eapply c_unpack;eassumption|eapply emit_match;eassumption].
  all: try solve [destruct n;discriminate].
  - apply c_tlamV,H;reflexivity.
  - apply c_tlamC,H;reflexivity.
  - eapply emit_new;eassumption.
+ - eapply c_unpack;[eassumption|]. rewrite <-VG. eapply H0;reflexivity.
 Qed.

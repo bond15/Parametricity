@@ -416,7 +416,7 @@ Fixpoint veqb (A B : vty) : bool :=
   | TBool, TBool | TOSum, TOSum => true
   | TProd A1 A2, TProd B1 B2 => andb (veqb A1 B1) (veqb A2 B2)
   | TU C, TU D => ceqb C D
-  | TCase A1, TCase B1 => veqb A1 B1
+  | TCase A1, TCase B1 | TEx A1, TEx B1 => veqb A1 B1
   | _, _ => false
   end
 with ceqb (C D : cty) : bool :=
@@ -430,7 +430,7 @@ with ceqb (C D : cty) : bool :=
 
 Lemma eqb_sound : (forall A B, veqb A B = true -> A = B) /\ (forall C D, ceqb C D = true -> C = D).
 Proof.
-  apply vty_cty_ind; intros; [destruct B | destruct B | destruct B | destruct B | destruct B | destruct B
+  apply vty_cty_ind; intros; [destruct B | destruct B | destruct B | destruct B | destruct B | destruct B | destruct B
                               | destruct D | destruct D | destruct D | destruct D | destruct D];
     cbn in *; try discriminate; try reflexivity;
     repeat match goal with H : andb _ _ = true |- _ => apply andb_true_iff in H as [? ?] end;

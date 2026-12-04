@@ -316,3 +316,113 @@ through the model, which stays sound.
 
 - Phase 0: wrote this note. No Rocq changes.
 - Phase 0 revision: adopted the notes' ∃X. U(Case X → F⟦A⟧) (§1′); annotations now required.
+- Phase 1, step 1: `FP.sig` gains `TEx`, `VPack A A' V` (∃ body, witness, contents) and
+  `Unpack B V M` (result type B). Regenerated; `UC_syntax.v` byte-identical.
+- Phase 1, step 2 (mechanical): `Syntax` (plV, `einst`, `unpack_subst`), `Typing` (`T_Pack`,
+  `T_Unpack`, `typed_ren`), `OpSem` (`S_Unpack`, appended last), `Safety` (`typed_subst`,
+  `typed_unpack_subst`, preservation, `canon_ex`, progress), `CtxEquiv` (`CUnpack0/1`, `VCPack`),
+  `Derived` (unchanged).
+- Phase 1, step 3 (PL logic and realizer model):
+  - `PLLogic`: `wkC`, `exL/exR`, the relation at ∃ by its eliminator (§3), `repack`, and the rules
+    `D_BetaEx`, `D_EtaEx`, `D_XiUnpack`, appended last. `PLRules`: `veqb` at ∃ (inference of
+    pack/unpack is not added; `inferV` returns `None`, which is sound).
+  - `Erase`: `pack ↦ contents`, `unpack ↦ (λ. body) V`; `erase_sim` gains one ordinary β case.
+  - `Model` (new idea): `contR`, `exR`, `exPER`, `texV`, `exR_iff`. The relation quantifies over
+    closed answer relations S and continuations c, d, each also required to be related to itself at
+    the diagonal (`contR … (diag (eL ρ)) P c c`); that self-relation is exactly what transitivity
+    needs (run v~w at (P,P,P) with (c,c), then w~u at S, then compose with csat).
+  - `SemSubst`: ∃ cases of `sem_ren`/`sem_subst` via `exR_iff`; new `sem_einst`.
+  - `Fundamental`: pack (instantiate the continuation at the witness's relation) and unpack
+    (S := ⟦B̲⟧ρ, continuation := erased body).
+  - `LogicModel` (new idea): `srenv_wkC`, `cont_dom` (a continuation thunk in the logic's domain is
+    a `contR` continuation at the diagonal), `unpack_run`, `closedR_reduce`, and `ag_ex`, the
+    agreement of the logic's ∃ relation with `exR`. `dom_irr` gains its ∃ case.
+  - `Soundness`: `sound_BetaEx`, `sound_EtaEx` (one β step after erasure), `sound_XiUnpack`
+    (apply the package's own ∃ PER to the two bodies).
+  - `Adequacy`: `v_pack`, `c_unpack` (each body is related to itself through the other, since
+    `cequiv` gives only M ~ N).
+- Phase 1, step 4 (FPL Iris model): `IrisLang` (`B_Unpack`), `FPLModel` (`iV (TEx A) = ∃R. packs
+  with contents in ⟦A⟧(R::δ)`, `iren`/`isubst` ∃ cases, `ieinst`), `FPLSubst` (`sub_unpack`),
+  `FPLCompat` (`E_unpack_l`, `cv_pack`, `cc_unpack`), `FPLSound` (context cases). All compile.
+- **Stopped at Phase 5 (`Translate.v`): design gap.** `⟦unpack V as ⟨X,x⟩ in M⟧` must pass the
+  continuation `thunk (λx:⟦A⟧. ⟦M⟧)` to the package's Church-encoded `F⟦A⟧`. That λ needs the
+  content type ⟦A⟧ as its annotation, and `trc` is untyped, so `Unpack` must also carry the ∃ body
+  A (not only its result type B̲). Proposed fix: `Unpack : (bind vty in vty) -> cty -> vl ->
+  (bind vty,vl in cm) -> cm`, with `T_Unpack` requiring `V : TEx A` for the annotated A.
+  Awaiting approval.
+- Approved: `Unpack` also carries the ∃ body (`Unpack A B V M`). Phases 1–4 redone; all compile.
+- Phase 5, `Translate.v`: compiles. `trV (TEx A) = TEx (exTy ⟦A⟧)`, `exTy A = U(Case X → FTy A)`;
+  pack/unpack translated as in §1′ (`Derived.ret`/`bind`); `Wv` takes the continuation's type
+  (needed for unpack's annotation; `WG`'s signature unchanged). The wrapper at ∃ uses the notes'
+  F wrapper `x ← t; ret W(x)` *inside* the repacked thunk (lazy), so it recurses on A in A's own
+  scope (a polymorphic `ΛY̲` wrapper would put A under a new binder and break structural recursion).
+- **Stopped at `codexClean/Bridge`: second design gap.** The Bridge proofs require every *value*
+  adapter to be pure: `value_law`/`eta_value` (MixedConversion.v, PlainEta.v) say
+  `adaptV s d A v K` reaches `K[u/x]` by pure steps for some value u. Under §1′ the tagged→plain
+  adapter at ∃ must turn `p : U(Case X → F⟦A⟧)` into a plain value of A, i.e. allocate a case
+  and *run* `force p σ`, which can allocate, err or diverge. No pure u exists, so the ∃ case of
+  `value_law`, and everything built on it (TTWrapper, OpenAdapters, Reentry, MixedBoundary), needs
+  a new, effectful value-adapter law. Awaiting a decision.
+- Decision (user): keep §1′ and adapt the Bridge.
+- Bridge redesign, in progress:
+  - `Adapters.adaptV` takes the continuation's type. At ∃: explicit→explicit is the wrapper's lazy
+    repack (so `old_wrapper` still holds and the conversion is pure); explicit→ordinary is eager
+    (`new σ; x ← force p σ; …`), the only effectful value adapter; ordinary→d adapts the contents
+    and repacks (explicit packages get `thunk (λσ. ret x')`).
+  - `TTModel.presentV` at ∃ is per presentation: the aligned native presentation relates the
+    contents at the body (both sides have one shape); the protected and mixed presentations,
+    where a side holds explicit-case contents, relate them by continuations:
+    `∀ n m Y Y' K k k', (∀ x y. x ~_A y ⇒ TT K (k x) (k' y)) ⇒ TT K (run_l v n Y k) (run_r w m Y' k')`
+    with `run_contents tagged v n Y k = if tagged then (force v n)[Y] k else (force k) v`.
+  - The value-adapter law (`MixedConversion.value_law`) will become continuation-passing:
+    related destination continuations ⇒ related adapted terms at any `TT K` answer. Pure
+    adapters are the special case.
+  - Done so far: `Logic/Opaque`, `Logic/Marked`, `Ground/Translation` (trt_ren/trt_subst ∃ cases),
+    `Bridge/Hoist`, `Nominal/Replay`, `ScriptReplay/{Erase,Model,SemSubst,Fundamental,LogicModel,
+    Soundness}` (regenerated from the parents: they differed only in imports), `ScriptReplay/
+    {CaseTypes,Encoding}`, `Bridge/TTModel`, `Bridge/TTSubst`.
+  - Next: `TTWrapper` (wrapper conversion at ∃ between target and protected presentations: needs
+    TT_new for the fresh case and the F-instance at a stack relation), `Adapters` typing,
+    `MixedConversion`/`PlainEta`/`OpenAdapters`/`Reentry`/`Literal`, `TTCompat` (pack/unpack in
+    each presentation), then the rest of the Main closure (`ScriptReplay`, `Logic`, `ObserverModel`).
+  - `Bridge/TTWrapper`: done, closed (`Print Assumptions wrapper_conversion`: closed). New idea: the
+    ∃ case relates the wrapper's lazy repack across the target and protected presentations
+    (`ex_target_protected`, `ex_protected_target`). The case argument is supplied by `OE_new_spine`;
+    `F⟦A⟧`'s answer variable is instantiated at the stack relation `under_ret Y Y' k k' K` (the
+    continuation `[Y̲] k` on top of K-related stacks). The CPS answer relation is used persistently
+    (`TT (λ q, □ K q)`), because computation-variable relations are stored under `□`.
+  - Also done: `Adapters` (∃ adapters + typing), `ContextPath`, `ScriptReplay/Focus`, `Ground/Simulation`
+    (the eight target steps of `⟦unpack (pack …)⟧`), `TTExists` (new: shared ∃ helpers), `TTCompat`
+    (pack/unpack in the native presentation; translated pack/unpack in the protected presentation,
+    by the continuation law).
+  - Also done: `TTSound`, `Mixed` (pack/unpack in the mixed presentations: `mixed_pack_*`,
+    `mixed_unpack_*`, by the continuation law plus `OE_new_*` for the case argument),
+    `Ground/Outcomes`, `ScriptReplay/Emission`, `Logic/Pull/Machine`, `TTOpen` (`Wvars` takes the
+    continuation type), `MixedBoundary` (no new case; a `change` before `rc_fresh` avoids a
+    conversion blow-up through the larger `presentV`).
+  - `ScriptReplay/{RawTerms,TypedInterface}`: new raw compatibility lemmas `v_pack`, `c_unpack`
+    (the same argument as the fundamental lemma's ∃ cases); `CaseTypes.heinst`, `hshiftV`.
+  - `Logic/Worlds/SourceTypes` (Kripke PERs over worlds), new idea: ∃ is ⊤⊤ here too.
+    `value (∃X.A) e w x y` holds when, at every future u and answer span (P,Q,T), every
+    continuation pair related at e (each also related to itself at the diagonals) gives
+    `T u (unpack x k) (unpack y k')`. A continuation takes `vrepr` of any value span and contents
+    related as `U(Case X → F⟦A⟧)`: any allocated names, then the Church-encoded returner at a
+    computation span. Monotonicity, extensionality and mirroring are by the IH on A; saturation
+    uses only the answer span's saturation (`ex_sat`), so no two witnesses are ever compared.
+  - Also done: `Logic/State/Occurrences`, `ScriptReplay/LiteralTransfer` (needs `c_unpack` with
+    different bodies on the two sides; `rawC_refl_l`/`rawC_refl_r` get each side's diagonal from
+    the PER's saturation).
+- **Stopped at `Bridge/MixedConversion`: third design gap (wrapper laziness at ∃).**
+  The value-adapter law must become continuation-passing (agreed above), which is mechanical
+  except in one combination: a **public** (target) package adapted to a one-sided face
+  (`left_literal`/`right_literal`), needed by `arrow_law` under `open_conversion`. There the
+  ordinary side is eager (`new σ; force p σ` now), while the explicit side is the wrapper's
+  lazy repack (`new σ'` only when the package is later forced). The native relation of the
+  contents relates `force p n` and `force p' m` only for names allocated together
+  (`OE_new_spine`), so the two runs, at different times in the two programs, cannot be related.
+  Fix: make explicit→explicit eager too, i.e. change the wrapper at ∃ to
+  `unpack V as ⟨X,p⟩; new σ; x ← force p σ; W_A x into y; K[pack⟨X, thunk(λ_. ret y)⟩]`.
+  It still discards the caller's case and uses a fresh one, but it runs the package's contents
+  at wrap time (a context-supplied package whose contents diverge or err now does so when
+  wrapped, not when used), and `wrapper_conversion`/`TTOpen` become continuation-passing.
+  Awaiting a decision.

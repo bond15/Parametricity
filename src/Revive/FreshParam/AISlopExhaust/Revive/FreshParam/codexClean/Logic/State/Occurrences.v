@@ -15,6 +15,7 @@ Fixpoint labelsV v : list nat :=
   | VPair x y | VInj x y => labelsV x ++ labelsV y
   | VThunk m => labelsC m
   | VName p => [p]
+  | VPack _ _ x => labelsV x
   end
 with labelsC m : list nat :=
   match m with
@@ -26,6 +27,7 @@ with labelsC m : list nat :=
   | RecProd v m => labelsV v ++ labelsC m
   | Err => []
   | RecOSum s v m n => labelsV s ++ labelsV v ++ labelsC m ++ labelsC n
+  | Unpack _ _ v m => labelsV v ++ labelsC m
   end.
 
 Fixpoint numberV (i:nat) v : vl :=
@@ -35,6 +37,7 @@ Fixpoint numberV (i:nat) v : vl :=
   | VInj x y => VInj (numberV i x) (numberV (i+length (labelsV x)) y)
   | VThunk m => VThunk (numberC i m)
   | VName _ => VName i
+  | VPack A A' x => VPack A A' (numberV i x)
   end
 with numberC (i:nat) m : cm :=
   match m with
@@ -57,6 +60,7 @@ with numberC (i:nat) m : cm :=
     let j := i+length (labelsV s) in
     let k := j+length (labelsV v) in
     RecOSum (numberV i s) (numberV j v) (numberC k m) (numberC (k+length (labelsC m)) n)
+  | Unpack A B v m => Unpack A B (numberV i v) (numberC (i+length (labelsV v)) m)
   end.
 
 Definition enumerate m := numberC 0 m.

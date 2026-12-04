@@ -215,6 +215,18 @@ Definition extC (ρ : renv) : renv := REnv
   (scons (var_cty 0) (fun n => ren_cty id sh2 (cR ρ n)))
   (scons (var_ltm 0) (fun n => ren_ltm id sh2 id shift (cRel ρ n))).
 
+(* ρ under ∀Y̲. ∀Z̲. ∀S : CRel Y̲ Z̲ that the type does not mention: extC without the new
+   variable (used by the relation at ∃, whose answer types are not variables of A) *)
+Definition wkC (ρ : renv) : renv := REnv
+  (fun n => ren_vty id sh2 (vL ρ n)) (fun n => ren_vty id sh2 (vR ρ n))
+  (fun n => ren_ltm id sh2 id shift (vRel ρ n))
+  (fun n => ren_cty id sh2 (cL ρ n)) (fun n => ren_cty id sh2 (cR ρ n))
+  (fun n => ren_ltm id sh2 id shift (cRel ρ n)).
+
+(* the body of ∃X. A on each side, under the binder X *)
+Definition exL (ρ : renv) (A : vty) : vty := subst_vty (up_vty_vty (vL ρ)) (up_vty_cty (cL ρ)) A.
+Definition exR (ρ : renv) (A : vty) : vty := subst_vty (up_vty_vty (vR ρ)) (up_vty_cty (cR ρ)) A.
+
 (* equality at A:  λx:A. λy:A. x =_A y *)
 Definition eqR (A : vty) : ltm := LLamV A (LLamV A (var_vl 1 =[A] var_vl 0)).
 
@@ -239,6 +251,27 @@ Fixpoint relV (A : vty) (ρ : renv) {struct A} : ltm :=
   | TU B => relC B ρ
   | TCase A1 => eqR (tLV ρ (TCase A1))       (* not a PL type *)
   | TOSum => eqR TOSum                       (* not a PL type *)
+  | TEx A1 =>
+      (* defined by its eliminator:
+           λv v'. ∀Y̲ Z̲. ∀S : CRel Y̲ Z̲. CompRel S ⇒
+             ∀k : U(∀X. A → Y̲). ∀k' : U(∀X. A → Z̲).
+               (∀Y Z. ∀R : Rel Y Z. ∀x y. A[R] x y ⇒ S (k[Y] x) (k'[Z] y)) ⇒
+               S (unpack v as ⟨X,x⟩ in k[X] x) (unpack v' as ⟨X,x⟩ in k'[X] x)
+         at the conclusion v = 3, v' = 2, k = 1, k' = 0, S = var_ltm 0;
+         in the hypothesis x = 1, y = 0, k = 3, k' = 2, R = var_ltm 0, S = var_ltm 1 *)
+      LLamV (tLV ρ (TEx A1)) (LLamV (tRV ρ (TEx A1))
+        (PAllTC (PAllTC (∀ₗ CRel (var_cty 1) (var_cty 0),
+           CompRel (var_cty 1) (var_cty 0) (var_ltm 0) ⇒
+           (∀ᵥ TU (TAllV (TArr (exL (wkC ρ) A1) (var_cty 1))),
+           ∀ᵥ TU (TAllV (TArr (exR (wkC ρ) A1) (var_cty 0))),
+             PAllTV (PAllTV (∀ₗ Rel (var_vty 1) (var_vty 0),
+               ∀ᵥ tLV (extV (envV 6 (wkC ρ))) A1, ∀ᵥ tRV (extV (envV 6 (wkC ρ))) A1,
+                 app2 (relV A1 (extV (envV 6 (wkC ρ)))) (var_vl 1) (var_vl 0) ⇒
+                 appC (var_ltm 1) (App (TAppV (Force (var_vl 3)) (var_vty 1)) (var_vl 1))
+                                  (App (TAppV (Force (var_vl 2)) (var_vty 0)) (var_vl 0)))) ⇒
+             appC (var_ltm 0)
+               (Unpack (exL (wkC ρ) A1) (var_cty 1) (var_vl 3) (App (TAppV (Force (var_vl 2)) (var_vty 0)) (var_vl 0)))
+               (Unpack (exR (wkC ρ) A1) (var_cty 0) (var_vl 2) (App (TAppV (Force (var_vl 1)) (var_vty 0)) (var_vl 0))))))))
   end
 with relC (B : cty) (ρ : renv) {struct B} : ltm :=
   match B with
@@ -265,6 +298,11 @@ with relC (B : cty) (ρ : renv) {struct B} : ltm :=
            appC (relC B1 (extC (envV 2 ρ))) (TAppC (Force (var_vl 1)) (var_cty 1))
                                             (TAppC (Force (var_vl 0)) (var_cty 0))))))
   end.
+
+(* M with its free variable y : ∃X. A replaced by pack⟨X, x⟩, under unpack's binders X and x *)
+Definition repack (A : vty) (M : cm) : cm :=
+  subst_cm (fun n => var_vty (S n)) var_cty
+    (scons (VPack (ren_vty (up_ren shift) id A) (var_vty 0) (var_vl 0)) (fun n => var_vl (S n))) M.
 
 (* ---------- Derivations ---------- *)
 
@@ -429,4 +467,17 @@ Inductive deriv : list vty -> list lty -> list ltm -> ltm -> Prop :=
     (forall X, Γ ⨾ Δ ⊢ₗ cRel ρ X : CRel (cL ρ X) (cR ρ X)) ->
     (forall X, Γ ⨾ Δ ⨾ Φ ⊩ CompRel (cL ρ X) (cR ρ X) (cRel ρ X)) ->
     Γ ⨾ Δ ⨾ Φ ⊩ CompRel (tLC ρ B) (tRC ρ B) (relC B ρ)
+(* ∃: β, η (through a computation: there are no complex values), and congruence under unpack *)
+| D_BetaEx Γ Δ Φ A A' V M B :
+    plC B = true -> plV A' = true -> Γ ⊢PLv V : einst A A' ->
+    A :: shiftV Γ ⊢PLc M : ren_cty shift id B ->
+    Γ ⨾ Δ ⨾ Φ ⊩ PEqC B (Unpack A B (VPack A A' V) M) (unpack_subst M A' V)
+| D_EtaEx Γ Δ Φ A V M B :
+    plC B = true -> Γ ⊢PLv V : TEx A -> TEx A :: Γ ⊢PLc M : B ->
+    Γ ⨾ Δ ⨾ Φ ⊩ PEqC B (vsubst1 M V) (Unpack A B V (repack A M))
+| D_XiUnpack Γ Δ Φ A V M N B :
+    plC B = true -> Γ ⊢PLv V : TEx A ->
+    A :: shiftV Γ ⨾ shiftLV Δ ⊢ₗ PEqC (ren_cty shift id B) M N : LProp ->
+    A :: shiftV Γ ⨾ shiftLV Δ ⨾ map (fun φ => lift_vl (lift_vty φ)) Φ ⊩ PEqC (ren_cty shift id B) M N ->
+    Γ ⨾ Δ ⨾ Φ ⊩ PEqC B (Unpack A B V M) (Unpack A B V N)
 where "Γ ⨾ Δ ⨾ Φ ⊩ φ" := (deriv Γ Δ Φ φ).

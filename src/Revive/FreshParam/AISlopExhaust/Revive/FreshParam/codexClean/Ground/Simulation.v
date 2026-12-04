@@ -110,6 +110,27 @@ Proof.
     exists 1. econstructor; [apply S_App, S_ErrAppV|]. econstructor; [apply S_ErrApp|constructor].
   - destruct (comp_arg_inv _ _ _ Hr) as (Q & -> & HQ). inversion HQ; subst.
     exists L, Err; split; [apply advance1, S_ErrAppC|exact (code Err)].
+  - (* unpack (pack ⟨A', V⟩): unpack, allocate, force, drop the case, ret, bind *)
+    inversion Hr; subst. exists (L ++ [trV A']), (trc (unpack_subst M A' V)). split; [|constructor].
+    exists 7. cbn [trc trv].
+    econstructor; [apply S_Unpack|]. unfold unpack_subst, bind, ret, einst. cbn.
+    econstructor; [apply S_New|]. unfold vsubst1. cbn.
+    econstructor; [apply S_App, S_AppC, S_App, S_Force|]. cbn.
+    econstructor; [apply S_App, S_AppC, S_Beta|]. unfold vsubst1. cbn.
+    econstructor; [apply S_App, S_BetaC|]. unfold tsubstC. cbn.
+    econstructor; [apply S_Beta|]. unfold vsubst1. cbn.
+    econstructor; [apply S_App, S_Force|]. cbn.
+    econstructor; [apply S_Beta|].
+    match goal with |- path 0 _ ?X _ _ => replace X with (trc (unpack_subst M A' V)) end; [constructor|].
+    unfold unpack_subst. rewrite (proj2 trt_subst). unfold vsubst1.
+    rewrite ?substSubst_cm, ?renSubst_cm. symmetry. apply ext_cm.
+    + intros [|n]; unfold funcomp; cbn; try reflexivity.
+      rewrite ?rinstId'_vty. apply idSubst_vty; intros; reflexivity.
+    + intros n; unfold funcomp; cbn; try reflexivity.
+    + intros [|n]; unfold funcomp; cbn; try reflexivity.
+      repeat first [rewrite renRen_vl | rewrite substRen_vl | rewrite renSubst_vl | rewrite substSubst_vl].
+      apply idSubst_vl; intros; unfold funcomp, upRen_vl_vty, upRen_cty_vty, upRen_vl_vl, upRen_cty_vl,
+        upRen_vl_cty, upRen_cty_cty, up_ren; cbn; reflexivity.
 Qed.
 
 Theorem simulate_step S0 M S1 N : step S0 M S1 N ->

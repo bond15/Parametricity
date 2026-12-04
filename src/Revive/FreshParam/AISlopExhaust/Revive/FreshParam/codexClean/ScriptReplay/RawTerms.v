@@ -102,6 +102,57 @@ Proof.
   exact (HM _ _ _ Hρ HG').
 Qed.
 
+Lemma v_pack Γ A A' V W : rawV Γ V W (einst A A') -> rawV Γ V W (TEx A).
+Proof.
+  intros H ρ γ γ' Hρ HG. cbn [semV texV tRV]. intros P Q S HS HC c d Dc Dd Hcd.
+  destruct (rawV_dom _ _ _ _ _ _ _ H Hρ HG) as [DL DR].
+  assert (Dm : forall η v, tPV (semV (einst A A')) η v v ->
+            vdom (tPV (semV A) (pconsV (tPV (semV A') η) η)) v).
+  { intros η v Hv. unfold vdom. apply (tRV_id (semV A)).
+    apply (tRV_ext _ _ _ (rconsA_diag A' η)), (sem_einst A A'), (tRV_id (semV (einst A A'))), Hv. }
+  apply (Hcd _ _ _ (tRV_sat (semV A') ρ Hρ)); [apply Dm, DL | apply Dm, DR |].
+  apply (sem_einst A A'), H; assumption.
+Qed.
+
+Lemma rawC_refl_l Γ X Y B : rawC Γ X Y B -> rawC Γ X X B.
+Proof.
+  intros H ρ γ γ' Hρ HG. apply (proj2 (tRC_sat (semC B) ρ Hρ) _ _ _ (H ρ γ γ' Hρ HG)).
+  apply cper_sym, diag_domC, H; [apply wf_diag | exact (Grel_diagR _ _ _ _ HG)].
+Qed.
+Lemma rawC_refl_r Γ X Y B : rawC Γ X Y B -> rawC Γ Y Y B.
+Proof.
+  intros H ρ γ γ' Hρ HG. apply (proj1 (tRC_sat (semC B) ρ Hρ) _ (subst_uc γ X)); [|exact (H ρ γ γ' Hρ HG)].
+  apply cper_sym, diag_domC, H; [apply wf_diag | exact (Grel_diagL _ _ _ _ HG)].
+Qed.
+
+(* as in the fundamental lemma; each body is related to itself by the lemmas above *)
+Lemma c_unpack Γ A B V W M N : rawV Γ V W (TEx A) -> rawC (A :: shiftV Γ) M N (ren_cty shift id B) ->
+  rawC Γ (UApp (ULam M) V) (UApp (ULam N) W) B.
+Proof.
+  intros HV HM ρ γ γ' Hρ HG. cbn [subst_uc].
+  assert (K : forall Z Z', rawC (A :: shiftV Γ) Z Z' (ren_cty shift id B) ->
+            forall ρ0 γ0 γ0', wf ρ0 -> Grel ρ0 Γ γ0 γ0' ->
+            contR (semV A) ρ0 (tRC (semC B) ρ0)
+              (ULam (subst_uc (up_uv_uv γ0) Z)) (ULam (subst_uc (up_uv_uv γ0') Z'))).
+  { intros Z Z' HZ ρ0 γ0 γ0' H0 HG0 P' Q' R' HR x y Hx Hy Hr.
+    assert (HG1 : Grel (rconsV P' Q' R' ρ0) (A :: shiftV Γ) (scons x γ0) (scons y γ0'))
+      by (apply Grel_cons; [apply Grel_shiftV, HG0 | exact Hr | exact Hx | exact Hy]).
+    assert (H1 : wf (rconsV P' Q' R' ρ0)) by (apply wf_rconsV; assumption).
+    destruct (rawC_dom _ _ _ _ _ _ _ HZ H1 HG1) as [DL DR].
+    apply (rc_expand1 B ρ0 _ _ _ _ H0 (US_Beta _ _) (US_Beta _ _)); rewrite !usubst1_up.
+    - apply (shiftV_PC B P'), DL.
+    - apply (shiftV_PC B Q'), DR.
+    - apply (shiftV_RC B P' Q' R' ρ0), HZ; [exact H1 | exact HG1]. }
+  assert (D : forall Z, rawC (A :: shiftV Γ) Z Z (ren_cty shift id B) -> forall η γ0, Grel (diag η) Γ γ0 γ0 ->
+            contR (semV A) (diag η) (tPC (semC B) η)
+              (ULam (subst_uc (up_uv_uv γ0) Z)) (ULam (subst_uc (up_uv_uv γ0) Z))).
+  { intros Z HZ η γ0 HG0 P' Q' R' HR x y Hx Hy Hr. apply (tRC_id (semC B)).
+    exact (K Z Z HZ _ _ _ (wf_diag η) HG0 P' Q' R' HR x y Hx Hy Hr). }
+  exact (HV ρ γ γ' Hρ HG _ _ _ (tRC_sat _ ρ Hρ) (tRC_closed _ ρ Hρ) _ _
+           (D M (rawC_refl_l _ _ _ _ HM) _ _ (Grel_diagL _ _ _ _ HG))
+           (D N (rawC_refl_r _ _ _ _ HM) _ _ (Grel_diagR _ _ _ _ HG)) (K M N HM ρ γ γ' Hρ HG)).
+Qed.
+
 Lemma c_halt Γ V W : rawV Γ V W TBool -> rawC Γ (UHalt V) (UHalt W) TObs.
 Proof.
   intros HV ρ γ γ' Hρ HG. cbn. pose proof (HV ρ γ γ' Hρ HG) as Hb. cbn in Hb.

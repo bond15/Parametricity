@@ -742,6 +742,28 @@ Proof.
     split; intros (x & y & E3 & E4 & H3); injection E3 as <-; injection E4 as <-;
       exists a, c1; repeat split; [apply (H _ _ _ _ H0) | apply (H _ _ _ _ H0)]; try eassumption;
       first [exact (cdom_l _ _ _ Ha) | exact (cdom_l _ _ _ Hc)].
+  - (* ∃: the contents are compared under one more value variable *)
+    rename H into IH, H0 into Hag. pose proof Hag as ([L1 L2] & [R1 R2] & _).
+    assert (Ec : forall S c d, contR (semV v) ρ1 S c d <-> contR (semV v) ρ2 S c d).
+    { intros S c d. unfold contR, vdom.
+      split; intros Hcd P' Q' R' HR x y Hx Hy Hr;
+        pose proof (ragree_V _ _ P' Q' R' Hag) as Ha; destruct Ha as (EL & ER & _).
+      - assert (Hx' : tPV (semV v) (pconsV P' (eL ρ1)) x x) by exact (proj2 (tPV_ext _ _ _ EL x x) Hx).
+        assert (Hy' : tPV (semV v) (pconsV Q' (eR ρ1)) y y) by exact (proj2 (tPV_ext _ _ _ ER y y) Hy).
+        apply (Hcd P' Q' R' HR x y Hx' Hy'). exact (proj2 (IH _ _ _ _ (ragree_V _ _ P' Q' R' Hag) Hx' Hy') Hr).
+      - apply (Hcd P' Q' R' HR x y).
+        + exact (proj1 (tPV_ext _ _ _ EL x x) Hx).
+        + exact (proj1 (tPV_ext _ _ _ ER y y) Hy).
+        + exact (proj1 (IH _ _ _ _ (ragree_V _ _ P' Q' R' Hag) Hx Hy) Hr). }
+    assert (DL : req (diag (eL ρ1)) (diag (eL ρ2))) by (apply diag_eq; split; assumption).
+    assert (DR : req (diag (eR ρ1)) (diag (eR ρ2))) by (apply diag_eq; split; assumption).
+    unfold exR. split; intros Hvw P Q S HS HC c d Dc Dd Hcd; apply (Hvw P Q S HS HC c d).
+    + exact (contR_ext _ _ _ _ _ _ (req_sym _ _ DL) Dc).
+    + exact (contR_ext _ _ _ _ _ _ (req_sym _ _ DR) Dd).
+    + apply Ec, Hcd.
+    + exact (contR_ext _ _ _ _ _ _ DL Dc).
+    + exact (contR_ext _ _ _ _ _ _ DR Dd).
+    + apply Ec, Hcd.
   - destruct H as (_ & _ & _ & HC). apply HC; assumption.
   - (* → *) pose proof H1 as ([L1 L2] & [R1 R2] & _).
     unfold arrR. split; intros Hcd u w Hu Hw Hr.
@@ -856,6 +878,22 @@ Proof.
     + cbn. tauto.
     + cbn [srenv rC rconsC extC scons]. apply restrict_iff;
         [intros ? ?; apply tPC_ren; exact (peq_refl η) | intros ? ?; apply tPC_ren; exact (peq_refl η) | intros c d; apply (HR _ _ _)].
+Qed.
+
+(* binding Y̲, Z̲ and S that the relation does not mention changes nothing *)
+Lemma srenv_wkC η γ δ ρ (P Q : CPER) (x : lsem K2) : Dwf δ ->
+  req (srenv (pconsC Q (pconsC P η)) γ (dcons K2 x δ) (wkC ρ)) (srenv η γ δ ρ).
+Proof.
+  intros Hw.
+  assert (HR : forall e, resp K2 (den (pconsC Q (pconsC P η)) γ (dcons K2 x δ) (ren_ltm id sh2 id shift e) K2) (den η γ δ e K2)).
+  { intros e. exact (den_ren e id sh2 id shift (pconsC Q (pconsC P η)) η γ γ (dcons K2 x δ) δ (peq_refl η) (fun m => eq_refl) (Dwf_erel _ Hw) K2). }
+  split; [| split; [| split]].
+  - split; intros n a b; cbn; [apply tPV_ren | apply tPC_ren]; exact (peq_refl η).
+  - split; intros n a b; cbn; [apply tPV_ren | apply tPC_ren]; exact (peq_refl η).
+  - intros n. cbn [srenv rV wkC]. apply restrictV_iff;
+      [intros ? ?; apply tPV_ren; exact (peq_refl η) | intros ? ?; apply tPV_ren; exact (peq_refl η) | intros c d; apply (HR _ c d)].
+  - intros n. cbn [srenv rC wkC]. apply restrict_iff;
+      [intros ? ?; apply tPC_ren; exact (peq_refl η) | intros ? ?; apply tPC_ren; exact (peq_refl η) | intros c d; apply (HR _ _ _)].
 Qed.
 
 Lemma srenv_eqEnv η γ δ : req (srenv η γ δ eqEnv) (diag η).
@@ -1244,8 +1282,190 @@ Proof.
     exact (proj2 (IH _ _ _ _ _ _ (Dwf_dcons _ _ _ Hx Hw) (wf_req _ _ (req_sym _ _ (E P Q x)) Hwf) D1 D2) H3).
 Qed.
 
+(* ---------- ∃ ---------- *)
+
+Lemma closedR_reduce (P Q S : crel) M N M' N' :
+  closedR P Q S -> M ⤳* N -> M' ⤳* N' -> P N N -> Q N' N' -> S M M' -> S N N'.
+Proof.
+  intros HC H H' HN HN' HM. apply HC; [exact HN | exact HN' |].
+  intros k k' Hk O HO. pose proof (obsEq_steps k _ _ H O HO). pose proof (obsEq_steps k' _ _ H' O HO).
+  pose proof (TTr_incl _ _ _ _ _ HM k k' Hk O HO). tauto.
+Qed.
+
+(* the erased unpack in the relation at ∃ runs to the continuation applied to the package *)
+Lemma unpack_run γ0 A B n m :
+  subst_uc γ0 (erc (Unpack A B (var_vl n) (App (TAppV (Force (var_vl (S m))) (var_vty 0)) (var_vl 0))))
+    ⤳* UApp (UForce (γ0 m)) (γ0 n).
+Proof.
+  cbn [erc erv]. econstructor; [apply US_Beta |].
+  change (ULam (subst_uc (up_uv_uv γ0) (UApp (UForce (var_uv (S m))) (var_uv 0)))) with
+         (ULam (subst_uc (up_uv_uv γ0) (UApp (UForce (var_uv (S m))) (var_uv 0)))).
+  rewrite usubst1_up. constructor.
+Qed.
+
+Lemma unpack_thunk_run γ0 A B n m c :
+  γ0 m = UThunk c ->
+  subst_uc γ0 (erc (Unpack A B (var_vl n) (App (TAppV (Force (var_vl (S m))) (var_vty 0)) (var_vl 0))))
+    ⤳* UApp c (γ0 n).
+Proof.
+  intros E. eapply usteps_trans; [apply unpack_run |]. rewrite E. apply app_force_step.
+Qed.
+
+(* a continuation thunk in the logic's domain is one in contR's diagonal *)
+Lemma cont_dom A τv τc (ηC E : penv) n k :
+  peq (penv_subst τv τc ηC) E ->
+  (tPV (semV (TU (TAllV (TArr (subst_vty (up_vty_vty τv) (up_vty_cty τc) A) (var_cty n))))) ηC k k
+   <-> exists c, k = UThunk c /\ contR (semV A) (diag E) (pC ηC n) c c).
+Proof.
+  intros PE.
+  assert (ER : forall P' Q' R', vrel_iff (tRV (semV (subst_vty (up_vty_vty τv) (up_vty_cty τc) A)) (rconsV P' Q' R' (diag ηC)))
+                                         (tRV (semV A) (rconsV P' Q' R' (diag E)))).
+  { intros P' Q' R' a b. rewrite (proj1 sem_subst A _ _ _ a b). apply tRV_ext.
+    eapply req_trans; [apply renv_subst_up_V |]. apply rconsV_eq.
+    eapply req_trans; [apply renv_subst_diag |]. apply diag_eq, PE. }
+  pose proof (tPV_cons_diag _ _ _ _ ER) as EPV.
+  split.
+  - intros (c & c' & -> & E1 & Hc). injection E1 as <-. exists c. split; [reflexivity |].
+    intros P' Q' R' HR a b Ha Hb Hr. pose proof (Hc P' Q' R' HR) as H. cbn in H.
+    exact (H a b (proj2 (EPV P' a a) Ha) (proj2 (EPV Q' b b) Hb) (proj2 (ER P' Q' R' a b) Hr)).
+  - intros (c & -> & Hc). exists c, c. split; [reflexivity | split; [reflexivity |]].
+    intros P' Q' R' HR. cbn. intros a b Ha Hb Hr.
+    exact (Hc P' Q' R' HR a b (proj1 (EPV P' a a) Ha) (proj1 (EPV Q' b b) Hb) (proj1 (ER P' Q' R' a b) Hr)).
+Qed.
+
+Lemma ag_ex A : AgV A -> AgV (TEx A).
+Proof.
+  intros IH ρ η γ δ v w Hw Hρ Hv Hw'.
+  set (σ := srenv η γ δ ρ) in *.
+  assert (Hxr : forall x : lsem K2, resp K2 x x) by (intros x a b; reflexivity).
+  assert (Dw1 : forall x : lsem K2, Dwf (dcons K2 x δ)) by (intros x; exact (Dwf_dcons _ _ _ (Hxr x) Hw)).
+  (* the answer variables are not variables of A *)
+  assert (PEL : forall (P Q : CPER) (x : lsem K2),
+            peq (penv_subst (vL (wkC ρ)) (cL (wkC ρ)) (pconsC Q (pconsC P η))) (eL σ))
+    by (intros P Q x; exact (proj1 (srenv_wkC η γ δ ρ P Q x Hw))).
+  assert (PER : forall (P Q : CPER) (x : lsem K2),
+            peq (penv_subst (vR (wkC ρ)) (cR (wkC ρ)) (pconsC Q (pconsC P η))) (eR σ))
+    by (intros P Q x; exact (proj1 (proj2 (srenv_wkC η γ δ ρ P Q x Hw)))).
+  (* the environment of the contents' relation *)
+  assert (EA : forall (P Q : CPER) (x : lsem K2) (P1 P2 : VPER) (x0 : lsem K2) (u u' k k' : uv),
+            req (srenv (pconsV P2 (pconsV P1 (pconsC Q (pconsC P η))))
+                       (scons u' (scons u (scons k' (scons k (scons w (scons v γ))))))
+                       (dcons K2 x0 (dcons K2 x δ)) (extV (envV 6 (wkC ρ))))
+                (rconsV P1 P2 (restrictV P1 P2 x0) σ)).
+  { intros P Q x P1 P2 x0 u u' k k'. eapply req_trans; [apply srenv_extV, Dw1 |].
+    apply rconsV_eq. eapply req_trans; [apply srenv_envV; [apply Dw1 | intros n; reflexivity] |].
+    apply srenv_wkC, Hw. }
+  assert (DU : forall (P Q : CPER) (x : lsem K2) (P1 P2 : VPER) u,
+            tPV (semV (tLV (extV (envV 6 (wkC ρ))) A)) (pconsV P2 (pconsV P1 (pconsC Q (pconsC P η)))) u u <->
+            tPV (semV A) (pconsV P1 (eL σ)) u u).
+  { intros P Q x P1 P2 u. unfold tLV. rewrite (sem_substP_V A _ _ _ u u).
+    apply (tPV_ext _ _ _ (proj1 (EA P Q x P1 P2 (fun _ _ => False) u u u u))). }
+  assert (DU' : forall (P Q : CPER) (x : lsem K2) (P1 P2 : VPER) u,
+            tPV (semV (PLLogic.tRV (extV (envV 6 (wkC ρ))) A)) (pconsV P2 (pconsV P1 (pconsC Q (pconsC P η)))) u u <->
+            tPV (semV A) (pconsV P2 (eR σ)) u u).
+  { intros P Q x P1 P2 u. unfold PLLogic.tRV. rewrite (sem_substP_V A _ _ _ u u).
+    apply (tPV_ext _ _ _ (proj1 (proj2 (EA P Q x P1 P2 (fun _ _ => False) u u u u)))). }
+  assert (HE : forall (P Q : CPER) (x : lsem K2) (P1 P2 : VPER) (x0 : lsem K2) u u' k k',
+            vsat P1 P2 (restrictV P1 P2 x0) ->
+            tPV (semV A) (pconsV P1 (eL σ)) u u -> tPV (semV A) (pconsV P2 (eR σ)) u' u' ->
+            (den (pconsV P2 (pconsV P1 (pconsC Q (pconsC P η))))
+                 (scons u' (scons u (scons k' (scons k (scons w (scons v γ))))))
+                 (dcons K2 x0 (dcons K2 x δ)) (relV A (extV (envV 6 (wkC ρ)))) K2 u u'
+             <-> tRV (semV A) (rconsV P1 P2 (restrictV P1 P2 x0) σ) u u')).
+  { intros P Q x P1 P2 x0 u u' k k' HS Hu Hu'.
+    pose proof (EA P Q x P1 P2 x0 u u' k k') as E. pose proof E as (EL & ER & _).
+    rewrite (IH _ _ _ _ u u' (Dwf_dcons _ _ _ (Hxr x0) (Dw1 x))
+               (wf_req _ _ (req_sym _ _ E) (wf_rconsV _ _ _ _ HS Hρ))
+               (proj2 (tPV_ext _ _ _ EL u u) Hu) (proj2 (tPV_ext _ _ _ ER u' u') Hu')).
+    apply (tRV_ext _ _ _ E). }
+  (* a continuation in the domain runs the contents in its answer PER *)
+  assert (DomC : forall (P : CPER) (E : penv) c P1 u, contR (semV A) (diag E) P c c ->
+                   tPV (semV A) (pconsV P1 E) u u -> P (UApp c u) (UApp c u)).
+  { intros P E c P1 u Dc Hu. apply (Dc P1 P1 P1 (vsat_per P1) u u Hu Hu).
+    apply (tRV_ext _ _ _ (rconsV_diag P1 E)), (tRV_id (semV A)), Hu. }
+  (* a respecting relation on thunks gives a respecting relation on computations *)
+  assert (Resp : forall (P Q : CPER) (x : lsem K2),
+            lperS (CRel (var_cty 1) (var_cty 0)) (pconsC Q (pconsC P η)) K2 x x ->
+            forall c1 c1' d1 d1', P c1 c1' -> Q d1 d1' -> (hatT x c1 d1 <-> hatT x c1' d1')).
+  { intros P Q x Hl c1 c1' d1 d1' Hp Hq. apply Hl; [exists c1, c1'; auto | exists d1, d1'; auto]. }
+  cbn [relV den holds]. split.
+  - (* the logic's relation gives the model's *)
+    intros H P Q S HS HC c d Dc Dd Hcd.
+    set (x := thunkR (restrict P Q S) : lsem K2).
+    assert (Ex : forall c1 d1, hatT x c1 d1 <-> restrict P Q S c1 d1) by (intros; apply hatT_thunkR).
+    assert (Hl : lperS (CRel (var_cty 1) (var_cty 0)) (pconsC Q (pconsC P η)) K2 x x).
+    { intros a a' (a1 & a1' & -> & -> & Ha) b b' (b1 & b1' & -> & -> & Hb).
+      change (hatT x a1 b1 <-> hatT x a1' b1'). rewrite !Ex. exact (restrict_resp P Q S HS a1 a1' b1 b1' Ha Hb). }
+    assert (Hclosed : closedR P Q (restrict P Q (hatT x))).
+    { apply (closedR_iff P P Q Q (restrict P Q (restrict P Q S))); [intros ? ?; reflexivity | intros ? ?; reflexivity | |].
+      - intros a b. unfold restrict at 1 3. rewrite Ex. reflexivity.
+      - apply restrict_closed, restrict_closed, HC. }
+    assert (Hpt : x (UThunk UErr) (UThunk UErr)).
+    { apply (Ex UErr UErr). split; [apply per_err | split; [apply per_err |]].
+      exact (closedR_err _ _ _ HC (per_err P) (per_err Q)). }
+    pose proof (proj2 (holds_CompRel0 η P Q (scons w (scons v γ)) δ x Hw (Hxr x)) (conj Hpt Hclosed)) as HCR.
+    assert (Hk : tPV (semV (TU (TAllV (TArr (exL (wkC ρ) A) (var_cty 1))))) (pconsC Q (pconsC P η)) (UThunk c) (UThunk c))
+      by (apply (cont_dom A _ _ _ _ 1 _ (PEL P Q x)); exists c; split; [reflexivity | exact Dc]).
+    assert (Hk' : tPV (semV (TU (TAllV (TArr (PLLogic.exR (wkC ρ) A) (var_cty 0))))) (pconsC Q (pconsC P η)) (UThunk d) (UThunk d))
+      by (apply (cont_dom A _ _ _ _ 0 _ (PER P Q x)); exists d; split; [reflexivity | exact Dd]).
+    pose proof (H P Q K2 x eq_refl (Hxr x) Hl HCR (UThunk c) Hk (UThunk d) Hk') as H1.
+    cbn [den appC app2 erv subst_uv dcons scons projT1 projT2] in H1. rewrite cast_id in H1.
+    set (γ4 := scons (UThunk d) (scons (UThunk c) (scons w (scons v γ)))).
+    apply (closedR_reduce P Q S _ _ _ _ HC
+             (unpack_thunk_run γ4 (exL (wkC ρ) A) (var_cty 1) 3 1 c eq_refl) (unpack_thunk_run γ4 (PLLogic.exR (wkC ρ) A) (var_cty 0) 2 0 d eq_refl)
+             (Hv P P P (csat_per P) (closedR_per P) c c Dc Dc Dc)
+             (Hw' Q Q Q (csat_per Q) (closedR_per Q) d d Dd Dd Dd)).
+    match goal with |- S ?L ?R => enough (H2 : hatT x L R) by exact (proj2 (proj2 (proj1 (Ex _ _) H2))) end.
+    apply H1. intros P1 P2 t0 x0 Ht0 Hr0 Hl0 u Hu u' Hu' Hr. subst t0.
+    assert (HS1 : vsat P1 P2 (restrictV P1 P2 x0))
+      by (apply restrictV_vsat; intros a a' b b' Ha Hb; exact (Hl0 a a' Ha b b' Hb)).
+    apply (DU P Q x P1 P2) in Hu. apply (DU' P Q x P1 P2) in Hu'.
+    pose proof (proj1 (HE P Q x P1 P2 x0 u u' (UThunk c) (UThunk d) HS1 Hu Hu') Hr) as Hr1.
+    pose proof (Hcd P1 P2 _ HS1 u u' Hu Hu' Hr1) as H3.
+    pose proof (DomC P (eL σ) c P1 u Dc Hu) as Du. pose proof (DomC Q (eR σ) d P2 u' Dd Hu') as Du'.
+    change (hatT x (UApp (UForce (UThunk c)) u) (UApp (UForce (UThunk d)) u')).
+    apply (Ex _ _). split; [| split].
+    + exact (per_expand _ _ _ _ _ (app_force_step c u) (app_force_step c u) Du).
+    + exact (per_expand _ _ _ _ _ (app_force_step d u') (app_force_step d u') Du').
+    + exact (closedR_expand _ _ _ _ _ _ _ HC (per_expand _ _ _ _ _ (app_force_step c u) (app_force_step c u) Du)
+               (per_expand _ _ _ _ _ (app_force_step d u') (app_force_step d u') Du')
+               (app_force_step c u) (app_force_step d u') H3).
+  - (* the model's relation gives the logic's *)
+    intros H P Q t x Ht Hx Hl HCR k Hk k' Hk' Hyp. subst t.
+    destruct (proj1 (cont_dom A _ _ _ _ 1 k (PEL P Q x)) Hk) as (c & -> & Dc).
+    destruct (proj1 (cont_dom A _ _ _ _ 0 k' (PER P Q x)) Hk') as (d & -> & Dd).
+    destruct (proj1 (holds_CompRel0 _ _ _ _ _ _ Hw Hx) HCR) as [_ Hclosed].
+    assert (Hs : csat P Q (restrict P Q (hatT x))) by (apply restrict_csat, (Resp P Q x Hl)).
+    cbn [den appC app2 erv subst_uv dcons scons projT1 projT2] in Hyp |- *. rewrite cast_id in Hyp |- *.
+    assert (Hcd : contR (semV A) σ (restrict P Q (hatT x)) c d).
+    { intros P1 P2 R1 HR1 u u' Hu Hu' Hr.
+      set (x0 := restrictV P1 P2 R1 : lsem K2).
+      assert (Hl0 : lperS (Rel (var_vty 1) (var_vty 0)) (pconsV P2 (pconsV P1 (pconsC Q (pconsC P η)))) K2 x0 x0)
+        by (intros a a' Ha b b' Hb; exact (restrictV_resp P1 P2 R1 HR1 a a' b b' Ha Hb)).
+      assert (HS1 : vsat P1 P2 (restrictV P1 P2 x0))
+        by (apply restrictV_vsat; intros a a' b b' Ha Hb; exact (Hl0 a a' Ha b b' Hb)).
+      assert (Hr1 : tRV (semV A) (rconsV P1 P2 (restrictV P1 P2 x0) σ) u u').
+      { refine (proj2 (proj1 dom_irr A (rconsV P1 P2 (restrictV P1 P2 x0) σ) (rconsV P1 P2 R1 σ) u u' _ Hu Hu') Hr).
+        apply ragree_rV. intros a b Ha Hb. unfold x0, restrictV. tauto. }
+      pose proof (Hyp P1 P2 K2 x0 eq_refl (Hxr x0) Hl0 u (proj2 (DU P Q x P1 P2 u) Hu)
+                    u' (proj2 (DU' P Q x P1 P2 u') Hu')
+                    (proj2 (HE P Q x P1 P2 x0 u u' (UThunk c) (UThunk d) HS1 Hu Hu') Hr1)) as H3.
+      pose proof (DomC P (eL σ) c P1 u Dc Hu) as Du. pose proof (DomC Q (eR σ) d P2 u' Dd Hu') as Du'.
+      split; [exact Du | split; [exact Du' |]].
+      refine (proj1 (Resp P Q x Hl _ _ _ _ _ _) H3).
+      + exact (per_expand _ _ _ _ _ (app_force_step c u) (USt_refl _) Du).
+      + exact (per_expand _ _ _ _ _ (app_force_step d u') (USt_refl _) Du'). }
+    pose proof (H P Q _ Hs Hclosed c d Dc Dd Hcd) as (DcV & DdW & H3).
+    set (γ4 := scons (UThunk d) (scons (UThunk c) (scons w (scons v γ)))).
+    change (hatT x (subst_uc γ4 (erc (Unpack (exL (wkC ρ) A) (var_cty 1) (var_vl 3) (App (TAppV (Force (var_vl 2)) (var_vty 0)) (var_vl 0)))))
+                   (subst_uc γ4 (erc (Unpack (PLLogic.exR (wkC ρ) A) (var_cty 0) (var_vl 2) (App (TAppV (Force (var_vl 1)) (var_vty 0)) (var_vl 0)))))).
+    refine (proj2 (Resp P Q x Hl _ _ _ _ _ _) H3).
+    + exact (per_expand _ _ _ _ _ (unpack_thunk_run γ4 (exL (wkC ρ) A) (var_cty 1) 3 1 c eq_refl) (USt_refl _) DcV).
+    + exact (per_expand _ _ _ _ _ (unpack_thunk_run γ4 (PLLogic.exR (wkC ρ) A) (var_cty 0) 2 0 d eq_refl) (USt_refl _) DdW).
+Qed.
+
 Theorem agree : (forall A, AgV A) /\ (forall B, AgC B).
 Proof.
   apply vty_cty_ind;
-    auto using ag_var, ag_bool, ag_prod, ag_U, ag_case, ag_osum, ag_cvar, ag_obs, ag_arr, ag_allV, ag_allC.
+    auto using ag_var, ag_bool, ag_prod, ag_U, ag_case, ag_osum, ag_ex, ag_cvar, ag_obs, ag_arr, ag_allV, ag_allC.
 Qed.

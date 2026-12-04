@@ -6,7 +6,8 @@ From iris.base_logic.lib Require Import ghost_var gset_bij ghost_map saved_prop.
 Require Import Revive.gen.core Revive.gen.unscoped.
 From Revive.FreshParam Require Import Translate.
 From Revive.FreshParam.codexClean.Bridge Require Export TTSubst.
-From Revive.FreshParam.codexClean.Bridge Require Import Boundary WrapperSubst.
+From Revive.FreshParam.codexClean.Bridge Require Import Boundary WrapperSubst TTExists.
+From Revive.FreshParam Require Import Derived FPLSubst.
 
 Section compat.
 Context `{fplG Σ}.
@@ -225,6 +226,166 @@ Proof.
   iApply "Hf".
 Qed.
 
+(* ---------- ∃ ---------- *)
+
+Lemma step_force M : pure_steps (Force (VThunk M)) M.
+Proof. econstructor; [intros; apply S_Force|constructor]. Qed.
+Lemma step_beta A M v : pure_steps (App (Lam A M) v) (vsubst1 M v).
+Proof. econstructor; [intros; apply S_Beta|constructor]. Qed.
+
+Lemma unpack_comp ζ M W v :
+  unpack_subst (subst_cm (up_vl_vty (up_vty_vty (WrapperSubst.tv ζ))) (up_vl_cty (up_vty_cty (WrapperSubst.tc ζ)))
+                         (up_vl_vl (up_vty_vl (WrapperSubst.val ζ))) M) W v = comp (push (typeV ζ W) v) M.
+Proof.
+  unfold unpack_subst, comp, push, typeV. cbn [WrapperSubst.tv WrapperSubst.tc WrapperSubst.val].
+  rewrite substSubst_cm. apply ext_cm.
+  - intros [|n]; unfold funcomp, up_vl_vty, up_vty_vty; cbn; [reflexivity|]. timeout 30 (asimpl; reflexivity).
+  - intros n. unfold funcomp, up_vl_cty, up_vty_cty. cbn. timeout 30 (asimpl; reflexivity).
+  - intros [|n]; unfold funcomp, up_vl_vl, up_vty_vl; cbn; [reflexivity|]. timeout 30 (asimpl; reflexivity).
+Qed.
+
+Lemma comp_ret_shift ζ u T V :
+  comp (push ζ u) (ret T (ren_vl id id unscoped.shift V)) = ret (subst_vty (WrapperSubst.tv ζ) (WrapperSubst.tc ζ) T) (value ζ V).
+Proof.
+  unfold comp, push, ret, value. cbn [WrapperSubst.tv WrapperSubst.tc WrapperSubst.val]. cbn. f_equal. f_equal.
+  - do 2 f_equal. rewrite renSubst_vty substRen_vty. apply ext_vty; intros; reflexivity.
+  - f_equal. timeout 30 (asimpl; reflexivity).
+Qed.
+
+Lemma comp_upSS ζ a b x M :
+  comp (push (push (push ζ a) b) x) (ren_cm id id (up_ren (fun n => S (S n))) M) = comp (push ζ x) M.
+Proof.
+  unfold comp, push. cbn [WrapperSubst.tv WrapperSubst.tc WrapperSubst.val]. rewrite renSubst_cm.
+  apply ext_cm; [intros; reflexivity | intros; reflexivity | intros [|n]; reflexivity].
+Qed.
+
+Lemma present_q_pack Γ A A' V W :
+  present_qV true Γ V W (einst A A') -∗ present_qV true Γ (VPack A A' V) (VPack A A' W) (TEx A).
+Proof.
+  iIntros "#H !>" (δ ζ ξ) "#present_G". cbn [presentV].
+  iExists (presentV true A' δ), _, _, _, _, _, _. iSplit; [done|]. iLeft. iSplit; [done|].
+  rewrite -present_keinst. iApply ("H" with "present_G").
+Qed.
+
+Lemma present_q_unpack Γ V W M N A A1 A2 B B1 B2 :
+  present_qV true Γ V W (TEx A) -∗ present_qC true (A :: shiftV Γ) M N (ren_cty unscoped.shift id B) -∗
+  present_qC true Γ (Unpack A1 B1 V M) (Unpack A2 B2 W N) B.
+Proof.
+  iIntros "#HV #HM !>" (δ ζ ξ) "#present_G".
+  iDestruct ("HV" with "present_G") as (R C1 C2 W1 W2 v w Eq) "[[_ #Hc]|[%Hne _]]"; [|done].
+  injection Eq as E1 E2.
+  change (comp ζ (Unpack A1 B1 V M)) with
+    (Unpack (subst_vty (up_vty_vty (WrapperSubst.tv ζ)) (up_vty_cty (WrapperSubst.tc ζ)) A1)
+            (subst_cty (WrapperSubst.tv ζ) (WrapperSubst.tc ζ) B1) (value ζ V)
+            (subst_cm (up_vl_vty (up_vty_vty (WrapperSubst.tv ζ))) (up_vl_cty (up_vty_cty (WrapperSubst.tc ζ)))
+                      (up_vl_vl (up_vty_vl (WrapperSubst.val ζ))) M)).
+  change (comp ξ (Unpack A2 B2 W N)) with
+    (Unpack (subst_vty (up_vty_vty (WrapperSubst.tv ξ)) (up_vty_cty (WrapperSubst.tc ξ)) A2)
+            (subst_cty (WrapperSubst.tv ξ) (WrapperSubst.tc ξ) B2) (value ξ W)
+            (subst_cm (up_vl_vty (up_vty_vty (WrapperSubst.tv ξ))) (up_vl_cty (up_vty_cty (WrapperSubst.tc ξ)))
+                      (up_vl_vl (up_vty_vl (WrapperSubst.val ξ))) N)).
+  rewrite E1 E2.
+  iApply (TT_expand _ _ _ (comp (push (typeV ζ W1) v) M) (comp (push (typeV ξ W2) w) N));
+    [econstructor; [intros; apply S_Unpack|]; rewrite unpack_comp; constructor ..|].
+  rewrite /presentC. iApply (TT_proper _ _ _ _ (λ p, present_kshift_C _ _ R δ p)).
+  iApply ("HM" $! (kconsV R δ) (push (typeV ζ W1) v) (push (typeV ξ W2) w)).
+  iApply (present_G_cons with "[] Hc"). iApply (present_G_shiftV with "present_G").
+Qed.
+
+(* the translated package satisfies the protected continuation law: run, ret, continue *)
+Lemma present_q_tr_pack Γ A A' V :
+  present_qV false Γ (trv V) (trv V) (einst A A') -∗
+  present_qV false Γ (trv (VPack A A' V)) (trv (VPack A A' V)) (TEx A).
+Proof.
+  set (L := Lam (TCase (trV A')) (ret (einst (trV A) (trV A')) (ren_vl id id unscoped.shift (trv V)))).
+  iIntros "#H !>" (δ ζ ξ) "#present_G". cbn [trv presentV].
+  iExists (presentV false A' δ), _, _, _, _, (value ζ (VThunk L)), (value ξ (VThunk L)).
+  iSplit; [done|]. iRight. iSplit; [done|].
+  iIntros "!>" (n m Y Y2 K T T2 M M2) "#Hk". iIntros "!>" (s t) "#HK". cbn [left_tagged right_tagged negb].
+  set (Lz := Lam (subst_vty (WrapperSubst.tv ζ) (WrapperSubst.tc ζ) (TCase (trV A')))
+                 (subst_cm (up_vl_vty (WrapperSubst.tv ζ)) (up_vl_cty (WrapperSubst.tc ζ)) (up_vl_vl (WrapperSubst.val ζ))
+                    (ret (einst (trV A) (trV A')) (ren_vl id id unscoped.shift (trv V))))).
+  set (Lx := Lam (subst_vty (WrapperSubst.tv ξ) (WrapperSubst.tc ξ) (TCase (trV A')))
+                 (subst_cm (up_vl_vty (WrapperSubst.tv ξ)) (up_vl_cty (WrapperSubst.tc ξ)) (up_vl_vl (WrapperSubst.val ξ))
+                    (ret (einst (trV A) (trV A')) (ren_vl id id unscoped.shift (trv V))))).
+  change (OE (run s (run_contents true (value ζ (VThunk L)) n Y T M)) (run t (run_contents true (value ξ (VThunk L)) m Y2 T2 M2)))
+    with (OE (run (AppCtx (VName n) :: TAppCCtx Y :: AppCtx (VThunk (Lam T M)) :: s) (Force (VThunk Lz)))
+             (run (AppCtx (VName m) :: TAppCCtx Y2 :: AppCtx (VThunk (Lam T2 M2)) :: t) (Force (VThunk Lx)))).
+  iApply (OE_expand _ _ _ _ (run_pure _ _ _ (step_force _)) (run_pure _ _ _ (step_force _))).
+  change (OE (run (AppCtx (VName n) :: TAppCCtx Y :: AppCtx (VThunk (Lam T M)) :: s) Lz)
+             (run (AppCtx (VName m) :: TAppCCtx Y2 :: AppCtx (VThunk (Lam T2 M2)) :: t) Lx))
+    with (OE (run (TAppCCtx Y :: AppCtx (VThunk (Lam T M)) :: s) (App Lz (VName n)))
+             (run (TAppCCtx Y2 :: AppCtx (VThunk (Lam T2 M2)) :: t) (App Lx (VName m)))).
+  iApply (OE_expand _ _ _ _ (run_pure _ _ _ (step_beta _ _ _)) (run_pure _ _ _ (step_beta _ _ _))).
+  rewrite !sub_vl1.
+  change (subst_cm (WrapperSubst.tv ζ) (WrapperSubst.tc ζ) (scons (VName n) (WrapperSubst.val ζ)) ?X) with (comp (push ζ (VName n)) X).
+  change (subst_cm (WrapperSubst.tv ξ) (WrapperSubst.tc ξ) (scons (VName m) (WrapperSubst.val ξ)) ?X) with (comp (push ξ (VName m)) X).
+  rewrite !comp_ret_shift.
+  iApply (OE_expand _ _ _ _ (ret_run _ _ _ _ _) (ret_run _ _ _ _ _)).
+  change (OE (run s (App (Force (VThunk (Lam T M))) (value ζ (trv V)))) (run t (App (Force (VThunk (Lam T2 M2))) (value ξ (trv V)))))
+    with (OE (run (AppCtx (value ζ (trv V)) :: s) (Force (VThunk (Lam T M))))
+             (run (AppCtx (value ξ (trv V)) :: t) (Force (VThunk (Lam T2 M2))))).
+  iApply (OE_expand _ _ _ _ (run_pure _ _ _ (step_force _)) (run_pure _ _ _ (step_force _))).
+  change (OE (run (AppCtx (value ζ (trv V)) :: s) (Lam T M)) (run (AppCtx (value ξ (trv V)) :: t) (Lam T2 M2)))
+    with (OE (run s (App (Lam T M) (value ζ (trv V)))) (run t (App (Lam T2 M2) (value ξ (trv V))))).
+  iApply (OE_expand _ _ _ _ (run_pure _ _ _ (step_beta _ _ _)) (run_pure _ _ _ (step_beta _ _ _))).
+  iPoseProof ("Hk" $! (value ζ (trv V)) (value ξ (trv V)) with "[]") as "Ht".
+  { rewrite -present_keinst. iApply ("H" with "present_G"). }
+  iApply "Ht". iExact "HK".
+Qed.
+
+(* the translated unpack allocates a case, binds, and continues with the body *)
+Lemma present_q_tr_unpack Γ A0 B V M :
+  present_qV false Γ (trv V) (trv V) (TEx A0) -∗
+  present_qC false (A0 :: shiftV Γ) (trc M) (trc M) (ren_cty unscoped.shift id B) -∗
+  present_qC false Γ (trc (Unpack A0 B V M)) (trc (Unpack A0 B V M)) B.
+Proof.
+  set (Body := bind (trV A0) (ren_cty unscoped.shift id (trC B)) (App (Force (var_vl 1)) (var_vl 0))
+                    (ren_cm id id (up_ren (fun n => S (S n))) (trc M))).
+  iIntros "#HV #HM !>" (δ ζ ξ) "#present_G".
+  iDestruct ("HV" with "present_G") as (R C1 C2 W1 W2 v w Eq) "[[%Habs _]|[_ #Hc]]"; [discriminate|].
+  injection Eq as E1 E2.
+  iIntros "!>" (s t) "#Hst".
+  change (comp ζ (trc (Unpack A0 B V M))) with
+    (Unpack (subst_vty (up_vty_vty (WrapperSubst.tv ζ)) (up_vty_cty (WrapperSubst.tc ζ)) (exTy (trV A0)))
+            (subst_cty (WrapperSubst.tv ζ) (WrapperSubst.tc ζ) (trC B)) (value ζ (trv V))
+            (subst_cm (up_vl_vty (up_vty_vty (WrapperSubst.tv ζ))) (up_vl_cty (up_vty_cty (WrapperSubst.tc ζ)))
+                      (up_vl_vl (up_vty_vl (WrapperSubst.val ζ))) (New (var_vty 0) Body))).
+  change (comp ξ (trc (Unpack A0 B V M))) with
+    (Unpack (subst_vty (up_vty_vty (WrapperSubst.tv ξ)) (up_vty_cty (WrapperSubst.tc ξ)) (exTy (trV A0)))
+            (subst_cty (WrapperSubst.tv ξ) (WrapperSubst.tc ξ) (trC B)) (value ξ (trv V))
+            (subst_cm (up_vl_vty (up_vty_vty (WrapperSubst.tv ξ))) (up_vl_cty (up_vty_cty (WrapperSubst.tc ξ)))
+                      (up_vl_vl (up_vty_vl (WrapperSubst.val ξ))) (New (var_vty 0) Body))).
+  rewrite E1 E2.
+  iApply (OE_expand _ _ (run s (comp (push (typeV ζ W1) v) (New (var_vty 0) Body)))
+                        (run t (comp (push (typeV ξ W2) w) (New (var_vty 0) Body))));
+    [apply run_pure; econstructor; [intros; apply S_Unpack|]; rewrite unpack_comp; constructor ..|].
+  change (comp (push (typeV ζ W1) v) (New (var_vty 0) Body)) with
+    (New W1 (subst_cm (up_vl_vty (WrapperSubst.tv (push (typeV ζ W1) v))) (up_vl_cty (WrapperSubst.tc ζ))
+                      (up_vl_vl (WrapperSubst.val (push (typeV ζ W1) v))) Body)).
+  change (comp (push (typeV ξ W2) w) (New (var_vty 0) Body)) with
+    (New W2 (subst_cm (up_vl_vty (WrapperSubst.tv (push (typeV ξ W2) w))) (up_vl_cty (WrapperSubst.tc ξ))
+                      (up_vl_vl (WrapperSubst.val (push (typeV ξ W2) w))) Body)).
+  iApply (OE_new_spine _ _ (λ _, True)%I). iIntros (n' m') "_". rewrite !sub_vl1.
+  rewrite /Body /bind. cbn [subst_cm subst_vl WrapperSubst.tv WrapperSubst.tc WrapperSubst.val push typeV scons].
+  match goal with |- context [OE (run s (App (TAppC (App (Force v) (VName n')) ?F1) (VThunk (Lam ?T1 ?B1))))
+                                (run t (App (TAppC (App (Force w) (VName m')) ?F2) (VThunk (Lam ?T2 ?B2))))] =>
+    iPoseProof ("Hc" $! n' m' F1 F2 (presentK false B δ) T1 T2 B1 B2 with "[]") as "#Ht" end.
+  - iIntros "!>" (x y) "#Hxy". iIntros "!>" (s1 t1) "#HK1".
+    rewrite !sub_vl1.
+    change (subst_cm (scons W1 (WrapperSubst.tv ζ)) (WrapperSubst.tc ζ)
+              (scons x (scons (VName n') (scons v (WrapperSubst.val ζ)))) ?X)
+      with (comp (push (push (push (typeV ζ W1) v) (VName n')) x) X).
+    change (subst_cm (scons W2 (WrapperSubst.tv ξ)) (WrapperSubst.tc ξ)
+              (scons y (scons (VName m') (scons w (WrapperSubst.val ξ)))) ?X)
+      with (comp (push (push (push (typeV ξ W2) w) (VName m')) y) X).
+    rewrite !comp_upSS.
+    iPoseProof ("HM" $! (kconsV R δ) (push (typeV ζ W1) x) (push (typeV ξ W2) y) with "[]") as "HM'".
+    { iApply (present_G_cons with "[] Hxy"). iApply (present_G_shiftV with "present_G"). }
+    iApply "HM'". rewrite present_kshift_C. iExact "HK1".
+  - iApply "Ht". iModIntro. iExact "Hst".
+Qed.
+
 Ltac use_ih := match goal with IH : _ = _ → bi_emp_valid _ |- _ => iApply (IH eq_refl) end.
 
 Theorem present_raw_fundamental :
@@ -239,6 +400,7 @@ Proof.
   - iApply present_q_thunk; use_ih.
   - iApply present_q_inj; use_ih.
   - destruct n; discriminate.
+  - iApply present_q_pack; use_ih.
   - iApply present_q_force; use_ih.
   - iApply present_q_lam; use_ih.
   - iApply present_q_app; use_ih.
@@ -253,6 +415,7 @@ Proof.
   - iApply present_q_fix; use_ih.
   - iApply present_q_new; use_ih.
   - iApply present_q_recOSum; use_ih.
+  - iApply present_q_unpack; use_ih.
 Qed.
 
 Theorem present_translated_fundamental :
@@ -265,6 +428,7 @@ Proof.
   - iApply present_q_false.
   - iApply present_q_pair; done.
   - iApply present_q_thunk; done.
+  - iApply present_q_tr_pack; done.
   - iApply present_q_force; done.
   - iApply present_q_lam; done.
   - iApply present_q_app; done.
@@ -277,6 +441,7 @@ Proof.
   - iApply present_q_halt; done.
   - iApply present_q_err.
   - iApply present_q_fix; done.
+  - iApply present_q_tr_unpack; done.
 Qed.
 
 (* The binary convention above permits a different universal interface on
@@ -362,6 +527,13 @@ Proof. exact (present_q_tr_tlamV Γ B M N). Qed.
 Lemma q_tr_tappV Γ B M N A :
   qC false Γ M N (TAllV B) -∗ qC false Γ (fresh_app M (trV A)) (fresh_app N (trV A)) (vinst B A).
 Proof. exact (present_q_tr_tappV Γ B M N A). Qed.
+Lemma q_pack Γ A A' V W :
+  qV true Γ V W (einst A A') -∗ qV true Γ (VPack A A' V) (VPack A A' W) (TEx A).
+Proof. exact (present_q_pack Γ A A' V W). Qed.
+Lemma q_unpack Γ V W M N A A1 A2 B B1 B2 :
+  qV true Γ V W (TEx A) -∗ qC true (A :: shiftV Γ) M N (ren_cty unscoped.shift id B) -∗
+  qC true Γ (Unpack A1 B1 V M) (Unpack A2 B2 W N) B.
+Proof. exact (present_q_unpack Γ V W M N A A1 A2 B B1 B2). Qed.
 Theorem raw_fundamental :
   (∀ S Γ V A, FPL ∣ S ∣ Γ ⊢v V : A → S = [] → ⊢ qV true Γ V V A) ∧
   (∀ S Γ M B, FPL ∣ S ∣ Γ ⊢c M : B → S = [] → ⊢ qC true Γ M M B).

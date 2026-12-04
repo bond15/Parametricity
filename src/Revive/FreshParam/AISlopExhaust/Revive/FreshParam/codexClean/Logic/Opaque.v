@@ -26,6 +26,10 @@ Lemma opaque_pair Γ S V A A' : opaque_context Γ -> PL ∣ S ∣ Γ ⊢v V : TP
   exists x y, V = VPair x y.
 Proof. intros H HT. inversion HT; subst; eauto; opaque_var. Qed.
 
+Lemma opaque_ex Γ S V A : opaque_context Γ -> PL ∣ S ∣ Γ ⊢v V : TEx A ->
+  exists A0 A' W, V = VPack A0 A' W.
+Proof. intros H HT. inversion HT; subst; eauto; opaque_var. Qed.
+
 Lemma opaque_terminal_obs Γ S M : PL ∣ S ∣ Γ ⊢c M : TObs -> terminal M ->
   (exists b, M = Halt b) \/ M = Err.
 Proof. intros H Ht. inversion Ht; subst; try (inversion H; fail); eauto. Qed.
@@ -46,5 +50,6 @@ Proof.
     | Hv : PL ∣ _ ∣ _ ⊢v ?V : TU _ |- _ => destruct (opaque_thunk _ _ _ _ HG Hv) as [? ->]; clear Hv
     | Hv : PL ∣ _ ∣ _ ⊢v ?V : TBool |- _ => destruct (opaque_bool _ _ _ HG Hv) as [-> | ->]; clear Hv
     | Hv : PL ∣ _ ∣ _ ⊢v ?V : TProd _ _ |- _ => destruct (opaque_pair _ _ _ _ _ HG Hv) as [? [? ->]]; clear Hv
+    | Hv : PL ∣ _ ∣ _ ⊢v ?V : TEx _ |- _ => destruct (opaque_ex _ _ _ _ HG Hv) as [? [? [? ->]]]; clear Hv
     end; try (eexists _, _; constructor; fail).
 Qed.

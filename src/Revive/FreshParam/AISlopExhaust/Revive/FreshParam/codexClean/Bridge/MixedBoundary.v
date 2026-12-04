@@ -105,11 +105,13 @@ Lemma bc_instV f B δ M N A A' (R : VR) :
 Proof.
  destruct f.
  - rewrite /bc /mode /viewC /= present_tC_allV_raw. iIntros "#H". iApply "H".
- - apply (TTBoundary.rc_fresh true B δ M N A A' R).
+ - change (TTBoundary.rc true (TAllV B) δ M N -∗ TTBoundary.rc true B (kconsV R δ) (fresh_app M A) (fresh_app N A')).
+   apply (TTBoundary.rc_fresh true B δ M N A A' R).
  - rewrite /bc /mode /viewC /= tC_plain_left. iIntros "#H". iApply TT_new_right.
    iIntros "!>" (m). rewrite fresh_step. iApply "H".
  - rewrite /bc /mode /viewC /= tC_plain_right. iIntros "#H". iApply TT_new_left.
    iIntros "!>" (n). rewrite fresh_step. iApply "H".
- - apply (TTBoundary.rc_fresh false B δ M N A A' R).
+ - change (TTBoundary.rc false (TAllV B) δ M N -∗ TTBoundary.rc false B (kconsV R δ) (fresh_app M A) (fresh_app N A')).
+   apply (TTBoundary.rc_fresh false B δ M N A A' R).
 Qed.
 End boundary.

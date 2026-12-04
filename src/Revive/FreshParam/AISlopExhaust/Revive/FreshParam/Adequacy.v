@@ -252,6 +252,53 @@ Qed.
 Lemma v_thunk Γ M N B : cequiv Γ M N B -> vequiv Γ (VThunk M) (VThunk N) (TU B).
 Proof. intros H ρ γ γ' Hρ HG. cbn. do 2 eexists. split; [reflexivity | split; [reflexivity | apply H; assumption]]. Qed.
 
+Lemma v_pack Γ V W A A' : vequiv Γ V W (einst A A') -> vequiv Γ (VPack A A' V) (VPack A A' W) (TEx A).
+Proof.
+  intros HV ρ γ γ' Hρ HG. cbn [erv semV texV tRV]. intros P Q S HS HC c d Dc Dd Hcd.
+  destruct (vequiv_dom _ _ _ _ _ _ _ HV Hρ HG) as [DL DR].
+  assert (Dom : forall η u, tPV (semV (einst A A')) η u u -> vdom (tPV (semV A) (pconsV (tPV (semV A') η) η)) u).
+  { intros η u Hu. unfold vdom. apply (tRV_id (semV A)).
+    apply (tRV_ext _ _ _ (rconsA_diag A' η)), (sem_einst A A'), (tRV_id (semV (einst A A'))), Hu. }
+  apply (Hcd _ _ _ (tRV_sat (semV A') ρ Hρ) _ _ (Dom _ _ DL) (Dom _ _ DR)).
+  apply (sem_einst A A'), HV; assumption.
+Qed.
+
+Lemma c_unpack Γ V W M N A A0 B :
+  vequiv Γ V W (TEx A) -> cequiv (A :: shiftV Γ) M N (ren_cty shift id B) -> cequiv Γ (Unpack A0 B V M) (Unpack A0 B W N) B.
+Proof.
+  intros HV HM ρ γ γ' Hρ HG. cbn [erc subst_uc].
+  (* related bodies are related continuations *)
+  assert (K : forall ρ0 γ0 γ0', wf ρ0 -> Grel ρ0 Γ γ0 γ0' ->
+            contR (semV A) ρ0 (tRC (semC B) ρ0)
+              (ULam (subst_uc (up_uv_uv γ0) (erc M))) (ULam (subst_uc (up_uv_uv γ0') (erc N)))).
+  { intros ρ0 γ0 γ0' H0 HG0 P' Q' R' HR x y Hx Hy Hr.
+    assert (HG1 : Grel (rconsV P' Q' R' ρ0) (A :: shiftV Γ) (scons x γ0) (scons y γ0'))
+      by (apply Grel_cons; [apply Grel_shiftV, HG0 | exact Hr | exact Hx | exact Hy]).
+    assert (Hρ1 : wf (rconsV P' Q' R' ρ0)) by (apply wf_rconsV; assumption).
+    destruct (cequiv_dom _ _ _ _ _ _ _ HM Hρ1 HG1) as [DL DR].
+    apply (rc_expand1 B ρ0 _ _ _ _ H0 (US_Beta _ _) (US_Beta _ _)); rewrite !usubst1_up.
+    - exact (proj1 (shiftV_PC B P' (eL ρ0) _ _) DL).
+    - exact (proj1 (shiftV_PC B Q' (eR ρ0) _ _) DR).
+    - exact (proj1 (shiftV_RC B P' Q' R' ρ0 _ _) (HM _ _ _ Hρ1 HG1)). }
+  (* contents in a domain are related to themselves *)
+  assert (Self : forall E P' u, vdom (tPV (semV A) (pconsV P' E)) u -> tRV (semV A) (rconsV P' P' P' (diag E)) u u)
+    by (intros E P' u Hu; apply (tRV_ext _ _ _ (rconsV_diag P' E)), (tRV_id (semV A)), Hu).
+  (* hence each body is related to itself, through the other *)
+  assert (Dc : contR (semV A) (diag (eL ρ)) (tPC (semC B) (eL ρ))
+                 (ULam (subst_uc (up_uv_uv γ) (erc M))) (ULam (subst_uc (up_uv_uv γ) (erc M)))).
+  { intros P' Q' R' HR x y Hx Hy Hr.
+    pose proof (K _ _ _ (wf_diag (eL ρ)) (Grel_diagL _ _ _ _ HG) P' Q' R' HR x y Hx Hy Hr) as H1.
+    pose proof (K _ _ _ (wf_diag (eL ρ)) (Grel_diagL _ _ _ _ HG) Q' Q' Q' (vsat_per Q') y y Hy Hy (Self _ _ _ Hy)) as H2.
+    apply (tRC_id (semC B)) in H1, H2. exact (cper_trans _ _ _ _ H1 (cper_sym _ _ _ H2)). }
+  assert (Dd : contR (semV A) (diag (eR ρ)) (tPC (semC B) (eR ρ))
+                 (ULam (subst_uc (up_uv_uv γ') (erc N))) (ULam (subst_uc (up_uv_uv γ') (erc N)))).
+  { intros P' Q' R' HR x y Hx Hy Hr.
+    pose proof (K _ _ _ (wf_diag (eR ρ)) (Grel_diagR _ _ _ _ HG) P' Q' R' HR x y Hx Hy Hr) as H1.
+    pose proof (K _ _ _ (wf_diag (eR ρ)) (Grel_diagR _ _ _ _ HG) P' P' P' (vsat_per P') x x Hx Hx (Self _ _ _ Hx)) as H2.
+    apply (tRC_id (semC B)) in H1, H2. exact (cper_trans _ _ _ _ (cper_sym _ _ _ H2) H1). }
+  exact (HV ρ γ γ' Hρ HG _ _ _ (tRC_sat _ ρ Hρ) (tRC_closed _ ρ Hρ) _ _ Dc Dd (K ρ γ γ' Hρ HG)).
+Qed.
+
 (* ---------- The relation is a congruence ---------- *)
 
 Lemma ctx_cong Γ B M N : cequiv Γ M N B ->
@@ -275,9 +322,12 @@ Proof.
   - eapply c_recProd; [apply vrefl; eassumption | eassumption].
   - apply c_halt; assumption.
   - apply c_fix; assumption.
+  - (* unpack, hole in the package *) eapply c_unpack; [eassumption | apply crefl; eassumption].
+  - (* unpack, hole in the body *) eapply c_unpack; [apply vrefl; eassumption | eassumption].
   - apply v_pair; [assumption | apply vrefl; assumption].
   - apply v_pair; [apply vrefl; assumption | assumption].
   - apply v_thunk; assumption.
+  - apply v_pack; assumption.
 Qed.
 
 (* ---------- Theorem A ---------- *)

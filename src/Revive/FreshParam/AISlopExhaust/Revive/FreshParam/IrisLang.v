@@ -60,7 +60,9 @@ Inductive base_step : cm -> list vty -> list Empty_set -> cm -> list vty -> list
     n <> m ->           base_step (RecOSum (VName n) (VInj (VName m) V) M N) Σ [] N Σ []
 | B_ErrApp Σ V :        base_step (App Err V) Σ [] Err Σ []
 | B_ErrAppV Σ A :       base_step (TAppV Err A) Σ [] Err Σ []
-| B_ErrAppC Σ B :       base_step (TAppC Err B) Σ [] Err Σ [].
+| B_ErrAppC Σ B :       base_step (TAppC Err B) Σ [] Err Σ []
+| B_Unpack Σ A0 B A A' V M :
+                        base_step (Unpack A0 B (VPack A A' V) M) Σ [] (unpack_subst M A' V) Σ [].
 
 Lemma fpl_mixin : EctxiLanguageMixin of_tval to_tval fill_citem base_step.
 Proof.

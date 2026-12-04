@@ -40,6 +40,17 @@ Definition test_prefix (d : presentation) A A' (s t r r' : spine) : iProp Σ :=
 Global Instance test_prefix_persist d A A' s t r r' : Persistent (test_prefix d A A' s t r r').
 Proof. destruct d; apply _. Qed.
 
+(* Which sides of a presentation hold explicit-case values. The aligned native
+   presentation compares two terms of one type; the others present an ordinary
+   type at which one or both sides carry case arguments. *)
+Definition left_tagged (d : presentation) := match d with aligned b => negb b | plain_left => false | plain_right => true end.
+Definition right_tagged (d : presentation) := match d with aligned b => negb b | plain_left => true | plain_right => false end.
+(* run the contents of a package into the continuation x. M: an explicit-case side
+   first forces its thunk with the case n, then binds (F A is Church-encoded);
+   an ordinary side substitutes its contents *)
+Definition run_contents (tagged : bool) v n (Y : cty) (T : vty) M :=
+  if tagged then App (TAppC (App (Force v) (VName n)) Y) (VThunk (Lam T M)) else vsubst1 M v.
+
 Fixpoint presentV (native : presentation) (A : vty) (δ : kenv) (p : vl * vl) {struct A} : iProp Σ :=
   match A with
   | var_vty x => □ kV δ x p
@@ -49,6 +60,12 @@ Fixpoint presentV (native : presentation) (A : vty) (δ : kenv) (p : vl * vl) {s
   | TU B => ∃ M N, ⌜p = (VThunk M,VThunk N)⌝ ∗ TT (presentK native B δ) M N
   | TCase A => ∃ n m, ⌜p = (VName n,VName m)⌝ ∗ named n m (presentV native A δ)
   | TOSum => iV TOSum δ0 p
+  | TEx A => ∃ (R : VR) (B1 B2 W1 W2 : vty) v w, ⌜p = (VPack B1 W1 v, VPack B2 W2 w)⌝ ∗
+      ((⌜native = aligned true⌝ ∗ presentV native A (kconsV R δ) (v,w)) ∨
+       (⌜native ≠ aligned true⌝ ∗ □ ∀ n m (Y Y' : cty) (K : KR) (T T' : vty) M M',
+          (□ ∀ x y, presentV native A (kconsV R δ) (x,y) -∗
+             TT (λ q, □ K q) (vsubst1 M x) (vsubst1 M' y)) -∗
+          TT (λ q, □ K q) (run_contents (left_tagged native) v n Y T M) (run_contents (right_tagged native) w m Y' T' M')))
   end%I
 with presentK (native : presentation) (B : cty) (δ : kenv) (p : spine * spine) {struct B} : iProp Σ :=
   match B with
