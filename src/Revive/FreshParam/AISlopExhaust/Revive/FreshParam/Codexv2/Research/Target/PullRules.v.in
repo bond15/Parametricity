@@ -1,0 +1,14 @@
+| F_AdmPull Γ Δ Φ B B' C C' Q i j p q :
+    correct_action Γ (choose i B B') C p ->
+    correct_action Γ (choose j B B') C' q ->
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm C C' Q ->
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (pull_relation B B' Q i j p q)
+(* Bind a shared freshly allocated name on both sides. At a later heap the
+   branch premise holds at that name. Operational prefix closure brings it
+   back to the current heap. *)
+| F_AdmNew Γ Δ Φ A B C R M N :
+    Γ ⨾ Δ ⊢ₗF R : CRel B C ->
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B C R ->
+    TCase A :: Γ ⊢Fc M:B -> TCase A :: Γ ⊢Fc N:C ->
+    TCase A :: Γ ⨾ Δ ⨾ map lift_vl Φ ⊩F appC (lift_vl R) M N ->
+    Γ ⨾ Δ ⨾ Φ ⊩F appC R (New A M) (New A N)

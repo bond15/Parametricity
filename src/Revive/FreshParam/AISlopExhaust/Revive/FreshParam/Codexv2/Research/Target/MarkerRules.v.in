@@ -1,0 +1,155 @@
+(* Every inference of the guarded target calculus preserves the certificate interpretation. Consequently a generic native H assumption for U(∀Q.Obs) would collapse distinct ordinary FPL observations. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import OblTests HMain CodeModel MarkerSub MarkerTyping MarkerLifts MarkerActions.
+Import ListNotations.
+Open Scope prop_scope.
+Lemma beta_mark Γ Δ Φ B M C v : TBool::shiftC Γ ⊢Fc M:B -> Γ ⊢Fv v:TBool ->
+ Γ ⨾ Δ ⨾ Φ ⊩F PEqC (cinst B C) (App (TAppC(TLamC(Lam TBool M)) C) v)
+ (vsubst1 (subst_cm var_vty (scons C var_cty)(up_vl_vl var_vl) M) v).
+Proof.
+ intros HM V. assert (L:shiftC Γ ⊢Fc Lam TBool M:TArr TBool B) by (constructor;[exact I|exact HM]).
+ assert (K:Γ ⊢Fc tsubstC (Lam TBool M) C:TArr TBool (cinst B C)).
+ { exact (typed_tsubstC FPL [] Γ _ _ C L I). }
+ eapply ceq_trans with (N:=App (tsubstC(Lam TBool M)C) v).
+ - eapply T_App;[exact (T_TAppC FPL [] Γ _ (TArr TBool B) C I (T_TLamC FPL [] Γ _ _ L))|exact V].
+ - apply (F_CongApp _ _ _ TBool);[exact (F_BetaTC Γ Δ Φ _ _ C L)|exact V].
+ - assert (E:tsubstC (Lam TBool M) C=Lam TBool (subst_cm var_vty (scons C var_cty)(up_vl_vl var_vl) M)).
+   { cbn;f_equal;apply ext_cm;intros [|i];unfold up_vl_cty,up_vl_vty,funcomp;cbn [scons];rewrite ?rinstId'_cty;reflexivity. }
+   rewrite E in K |- *. apply F_BetaLam;[inversion K;subst;assumption|exact V].
+Qed.
+Lemma eta_mark Γ Δ Φ M B : Γ ⊢Fc M:TAllC(TArr TBool B) ->
+ Γ ⨾ Δ ⨾ Φ ⊩F PEqC (TAllC(TArr TBool B)) M (TLamC(Lam TBool(App(TAppC (ren_cm id shift shift M)(var_cty 0))(var_vl 0)))).
+Proof.
+ intro HM. set (P:=TAppC(ren_cm id shift id M)(var_cty 0)).
+ assert (T:shiftC Γ ⊢Fc P:TArr TBool B).
+ { unfold P. eapply T_TAppC_eq;[exact (FTc_ren _ _ _ _ _ _ _ HM (ren_ok_shiftC0 Γ))|]. exact (cinst_ren_up (TArr TBool B)). }
+ eapply ceq_trans with (N:=TLamC P);[exact HM|apply F_EtaTC,HM|].
+ assert (E:ren_cm id id shift P=TAppC (ren_cm id shift shift M)(var_cty 0)).
+ { unfold P;cbn [ren_cm ren_cty];rewrite renRen_cm;f_equal;apply extRen_cm;reflexivity. }
+ rewrite <-E. assert (Eq:=F_EtaArr (shiftC Γ) (shiftLC Δ) (map lift_cty Φ) P TBool B T).
+ apply F_XiTLamC;[|exact Eq]. constructor;constructor;[exact T|]. constructor;[exact I|]. eapply T_App;[apply FTc_wk,T|constructor;reflexivity].
+Qed.
+Lemma err_mark Γ Δ Φ C B v : Γ ⊢Fv v:TBool -> Γ ⨾ Δ ⨾ Φ ⊩F PEqC (cinst B C) (App (TAppC Err C) v) Err.
+Proof. intro V. eapply ceq_trans with (N:=App Err v).
+ - eapply T_App with (A:=TBool);[exact (T_TAppC FPL [] Γ _ (TArr TBool B) C I (T_Err FPL [] Γ _ I))|exact V].
+ - apply (F_CongApp _ _ _ TBool);[exact (F_ErrAppC Γ Δ Φ (TArr TBool B) C)|exact V].
+ - apply (F_ErrApp _ _ _ _ TBool),V.
+Qed.
+Lemma under_bool_C p C : instP_cty (PAllV TBool p) C = PAllV TBool
+ (subst_ltm var_vty (scons C var_cty) (up_vl_vl var_vl) (up_vl_ltm var_ltm) p).
+Proof. cbn;f_equal;apply ext_ltm;intros [|i];unfold up_vl_cty,up_vl_vty,funcomp;cbn [scons];rewrite ?rinstId'_cty;reflexivity. Qed.
+Ltac project_typed W := match goal with
+ | T:vtyped FPL [] _ _ _ |- _ => exact (typed_v _ _ _ _ _ _ _ W T)
+ | T:ctyped FPL [] _ _ _ |- _ => exact (typed_c _ _ _ _ _ _ _ W T)
+ | T:fltyped _ _ _ _ |- _ => exact (code_form _ _ _ _ T _ _ _ W)
+ end.
+Ltac branch_typed W := first [project_typed W|
+ match goal with T:ctyped _ [] (?A::_) _ _ |- _ => exact (typed_c _ _ _ _ _ _ _ (well_v _ _ _ _ _ A W) T) end|
+ match goal with T:ctyped _ [] (?B::?A::_) _ _ |- _ => exact (typed_c _ _ _ _ _ _ _ (well_v _ _ _ _ _ B (well_v _ _ _ _ _ A W)) T) end|
+ match goal with T:fltyped (?A::_) _ _ _ |- _ => exact (code_form _ _ _ _ T _ _ _ (well_v _ _ _ _ _ A W)) end].
+Ltac ih H W := exact (H _ _ _ W).
+Lemma mark_eq e B m n : formula e (PEqC B m n)=PEqC (annC e B)(prog e m)(prog e n).
+Proof. reflexivity. Qed.
+Lemma mark_U e B : annV e (TU B)=TU(annC e B). Proof. reflexivity. Qed.
+Lemma mark_vbinder e B : annC(bindv e)B=annC e B. Proof. reflexivity. Qed.
+Ltac ment := rewrite ?mark_eq;cbn [formula val prog appC app2 lam2];rewrite ?mark_U.
+Theorem preserves G D P p (der:G ⨾ D ⨾ P ⊩F p) : forall e G' D', well e G D G' D' ->
+ G' ⨾ D' ⨾ map (formula e) P ⊩F formula e p.
+Proof.
+ induction der;intros en G' D' WT.
+ - apply F_Hyp,in_map;assumption.
+ - eapply F_Conv;[ih IHder WT|eapply code_conv;eassumption].
+ - rewrite !p_l;eapply F_BetaL with (τ:=annL en τ) (σ:=annL en σ).
+   + project_typed (well_l _ _ _ _ _ τ WT).
+   + project_typed WT.
+   + project_typed (well_l _ _ _ _ _ σ WT).
+   + pose proof (IHder _ _ _ WT) as K;now rewrite !p_l in K.
+ - apply F_ImpI;ih IHder WT.
+ - eapply F_ImpE;[ih IHder1 WT|ih IHder2 WT].
+ - apply F_AllVI;rewrite <-shift_ctx_v;ih IHder (well_v _ _ _ _ _ A WT).
+ - rewrite p_v;eapply F_AllVE;[ih IHder WT|project_typed WT].
+ - apply F_AllLI;rewrite <-shift_ctx_l;ih IHder (well_l _ _ _ _ _ τ WT).
+ - rewrite p_l;eapply F_AllLE;[ih IHder WT|project_typed WT].
+ - apply F_AllTVI;rewrite <-shift_ctx_V;ih IHder (well_V _ _ _ _ _ WT).
+ - rewrite p_V;apply F_AllTVE;ih IHder WT.
+ - apply F_AllTCI,F_AllVI;rewrite <-shift_ctx_C;ih IHder (well_C _ _ _ _ _ WT).
+ - rewrite p_C. pose proof (F_AllTCE _ _ _ _ (annC en B) (IHder _ _ _ WT)) as K.
+   rewrite under_bool_C in K. exact (F_AllVE _ _ _ _ _ _ K (well_flag _ _ _ _ _ WT B)).
+ - apply F_Refl;project_typed WT.
+ - rewrite p_v. eapply F_Subst;[branch_typed WT|ih IHder1 WT|]. pose proof (IHder2 _ _ _ WT) as K;now rewrite p_v in K.
+ - apply F_BetaU;project_typed WT.
+ - ment;rewrite c_v;apply F_BetaLam;branch_typed WT.
+ - ment;rewrite ty_V,c_V;apply F_BetaTV;project_typed (well_V _ _ _ _ _ WT).
+ - ment;rewrite ty_C,c_C;apply beta_mark;[project_typed (well_C _ _ _ _ _ WT)|exact (well_flag _ _ _ _ _ WT B')].
+ - apply F_BetaTrue;project_typed WT.
+ - apply F_BetaFalse;project_typed WT.
+ - ment;rewrite c_v2;eapply F_BetaProd with (A:=annV en A)(A':=annV en A');branch_typed WT.
+ - ment;rewrite c_v;apply F_Fix;branch_typed WT.
+ - apply F_EtaU;project_typed WT.
+ - ment;rewrite c_shiftv;apply F_EtaArr;project_typed WT.
+ - ment;rewrite c_shiftV;apply F_EtaTV;project_typed WT.
+ - ment;rewrite c_shiftC;apply eta_mark;project_typed WT.
+ - rewrite !mex;ment;rewrite v2;apply F_SurjPair;project_typed WT.
+ - eapply F_CongApp;[ih IHder WT|project_typed WT].
+ - ment;rewrite ty_V;apply F_CongTAppV;ih IHder WT.
+ - ment;rewrite ty_C;eapply F_CongApp with (A:=TBool);[|exact (well_flag _ _ _ _ _ WT B')].
+   exact (F_CongTAppC _ _ _ (TArr TBool (annC(bindC en) B)) _ _ (annC en B') (IHder _ _ _ WT)).
+ - eapply F_CongRecB;[project_typed WT|ih IHder1 WT|ih IHder2 WT].
+ - apply F_XiLam;[branch_typed WT|rewrite <-shift_ctx_v;ih IHder (well_v _ _ _ _ _ A WT)].
+ - apply F_XiTLamV;[project_typed (well_V _ _ _ _ _ WT)|rewrite <-shift_ctx_V;ih IHder (well_V _ _ _ _ _ WT)].
+ - match goal with Fm:fltyped _ _ _ _ |- _ => pose proof (code_form _ _ _ _ Fm _ _ _ (well_C _ _ _ _ _ WT)) as K end. cbn [formula val prog PEqC] in K.
+   apply F_XiTLamC;[|apply F_XiLam;[exact K|rewrite <-shift_ctx_C;ih IHder (well_C _ _ _ _ _ WT)]].
+   inversion K;subst. repeat match goal with H:vtyped _ _ _ (VThunk _) _ |- _ => inversion H;clear H;subst end.
+   constructor;constructor;constructor;try exact I;assumption.
+ - eapply F_XiProd with (A:=annV en A)(A':=annV en A');[project_typed WT|rewrite <-shift_ctx_vv;ih IHder (well_v _ _ _ _ _ A' (well_v _ _ _ _ _ A WT))].
+ - apply F_XiFix;[branch_typed WT|rewrite <-shift_ctx_v;ih IHder (well_v _ _ _ _ _ (TU B) WT)].
+ - eapply F_ErrApp;project_typed WT.
+ - ment;rewrite ty_V;apply F_ErrAppV.
+ - ment;rewrite ty_C;apply err_mark;exact (well_flag _ _ _ _ _ WT B').
+ - apply F_IndB;[pose proof (IHder1 _ _ _ WT) as K|pose proof (IHder2 _ _ _ WT) as K];now rewrite p_v in K.
+ - apply F_TrueNeFalse.
+ - ment;rewrite c_v;eapply F_BetaOSum with (A:=annV en A);branch_typed WT.
+ - ment;rewrite c_shiftv;apply F_NewDrop;project_typed WT.
+ - ment;rewrite v_shiftv;eapply F_NewApp with (C:=annV en C);branch_typed WT.
+ - ment;rewrite ty_V;apply F_NewTAppV;branch_typed WT.
+ - apply F_XiNew;[branch_typed WT|rewrite <-shift_ctx_v;ih IHder (well_v _ _ _ _ _ (TCase A) WT)].
+ - eapply F_PairInj1;ih IHder WT.
+ - eapply F_PairInj2;ih IHder WT.
+ - apply F_Adm2True.
+ - ment;rewrite mand;apply F_Adm2And;[ih IHder1 WT|ih IHder2 WT].
+ - ment;rewrite f2;apply F_Adm2Imp;ih IHder WT.
+ - apply F_Adm2AllV. pose proof (IHder _ _ _ (well_v _ _ _ _ _ A WT)) as K;cbn [formula val prog PEqC appC app2 lam2] in K.
+   rewrite shift_ctx_v,f_rot in K;exact K.
+ - apply F_Adm2AllL. pose proof (IHder _ _ _ (well_l _ _ _ _ _ τ WT)) as K;cbn [formula val prog PEqC appC app2 lam2] in K.
+   rewrite shift_ctx_l,f_comm_l in K;exact K.
+ - apply F_Adm2AllTV. pose proof (IHder _ _ _ (well_V _ _ _ _ _ WT)) as K;cbn [formula val prog PEqC appC app2 lam2] in K.
+   rewrite !mark_U,?mark_vbinder,shift_ctx_V,!Ct_shiftV,f_comm_V in K;exact K.
+ - apply F_Adm2AllTC,F_Adm2AllV. pose proof (IHder _ _ _ (well_C _ _ _ _ _ WT)) as K;cbn [formula val prog PEqC appC app2 lam2] in K.
+   rewrite !mark_U,?mark_vbinder,shift_ctx_C,!Ct_shiftC,f_comm_C in K;exact K.
+ - ment;rewrite marked_pull. eapply F_AdmPull;[destruct i|destruct j|ih IHder WT];eapply mark_action;eassumption.
+ - ment;eapply F_AdmNew;[project_typed WT|ih IHder1 WT|branch_typed WT|branch_typed WT|].
+   pose proof (IHder2 _ _ _ (well_v _ _ _ _ _ (TCase A) WT)) as K;cbn [formula val prog PEqC appC app2 lam2] in K;rewrite shift_ctx_v,f_shiftv in K;exact K.
+ - ment;rewrite f_swap;apply F_Adm2Swap;ih IHder WT.
+ - eapply F_Adm2Resp;[ih IHder1 WT|].
+   pose proof (IHder2 _ _ _ (well_v _ _ _ _ _ (TU B') (well_v _ _ _ _ _ (TU B) WT))) as K;rewrite map2,mand in K;exact K.
+ - apply F_AdmEq.
+ - rewrite mfix;apply F_FixInd;ih IHder WT.
+Qed.
+Lemma initial : well root [] [] [] [].
+Proof. constructor;[intro i;constructor|intros [|i] ? E;discriminate|intros [|i] ? E;discriminate]. Qed.
+Theorem generic_implies_observation_collapse : [] ⨾ [] ⨾ [] ⊩F generic ->
+ [] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VFls) (Halt VTru).
+Proof. intro D. apply tagged_specialization. exact (preserves _ _ _ _ D _ _ _ initial). Qed.
+Lemma different_native_outcomes : ~ (halts (Halt VFls) VFls <-> halts (Halt VTru) VFls).
+Proof. intros [T _]. assert (F:halts (Halt VFls) VFls) by (exists [];constructor).
+ assert (V:halts (Halt VTru) VTru) by (exists [];constructor).
+ discriminate (halts_det (Halt VTru) _ _ (T F) V).
+Qed.
+Definition sound_at_halt := forall m n, [] ⨾ [] ⨾ [] ⊩F PEqC TObs m n ->
+ (halts m VFls <-> halts n VFls).
+Theorem no_generic_import : sound_at_halt -> ~ ([] ⨾ [] ⨾ [] ⊩F generic).
+Proof. intros S G;apply different_native_outcomes,S,generic_implies_observation_collapse,G. Qed.
+Print Assumptions preserves.
+Print Assumptions generic_implies_observation_collapse.
+Print Assumptions no_generic_import.

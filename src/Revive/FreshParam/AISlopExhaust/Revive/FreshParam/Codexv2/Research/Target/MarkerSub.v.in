@@ -1,0 +1,239 @@
+(* Substitution for the certificate interpretation. A maps witness sends an environment forward along a target substitution. The selects and assigned witnesses reindex an environment by a source renaming or substitution. Each witness lifts under all four kinds of binders. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain CodeModel.
+Import ListNotations.
+
+Record maps e f (a:nat->vty) (b:nat->cty) (v:nat->vl) (l:nat->ltm) := Maps {
+ ma : forall i, subst_vty a b (alpha e i) = alpha f i;
+ mb : forall i, subst_cty a b (beta e i) = beta f i;
+ mv : forall i, subst_vl a b v (values e i) = values f i;
+ ms : forall i, subst_vl a b v (bits e i) = bits f i;
+ ml : forall i, subst_ltm a b v l (symbols e i) = symbols f i }.
+Arguments ma {_ _ _ _ _ _} _ _.
+Arguments mb {_ _ _ _ _ _} _ _.
+Arguments mv {_ _ _ _ _ _} _ _.
+Arguments ms {_ _ _ _ _ _} _ _.
+Arguments ml {_ _ _ _ _ _} _ _.
+Ltac project H := first [apply (ma H)|apply (mb H)|apply (mv H)|apply (ms H)|apply (ml H)].
+Ltac replace_proj H := first [rewrite <- (ma H)|rewrite <- (mb H)|rewrite <- (mv H)|rewrite <- (ms H)|rewrite <- (ml H)].
+Lemma mapped_v e f a b v l (H:maps e f a b v l) T : subst_vty a b (annV e T)=annV f T.
+Proof. unfold annV;rewrite substSubst_vty;apply ext_vty;project H. Qed.
+Lemma mapped_c e f a b v l (H:maps e f a b v l) T : subst_cty a b (annC e T)=annC f T.
+Proof. unfold annC;rewrite substSubst_cty;apply ext_cty;project H. Qed.
+Lemma mapped_l e f a b v l (H:maps e f a b v l) T : subst_lty a b (annL e T)=annL f T.
+Proof. unfold annL;rewrite substSubst_lty;apply ext_lty;project H. Qed.
+Lemma mapped_flag e f a b v l (H:maps e f a b v l) T : subst_vl a b v (flag e T)=flag f T.
+Proof. destruct T;cbn;try reflexivity;apply (ms H). Qed.
+Ltac lift_fuse := repeat first [rewrite renSubst_vty|rewrite substRen_vty|rewrite renSubst_cty|rewrite substRen_cty|
+ rewrite renSubst_vl|rewrite substRen_vl|rewrite renSubst_ltm|rewrite substRen_ltm].
+Ltac ext_sub := first [apply ext_vty|apply ext_cty|apply ext_vl|apply ext_ltm].
+Ltac ext_ren := first [apply extRen_vty|apply extRen_cty|apply extRen_vl|apply extRen_ltm].
+Ltac rens := unfold funcomp,up_vl_ltm,up_vl_vl,up_ltm_ltm,up_cty_vl,up_cty_ltm,up_vty_vl,up_vty_ltm,
+   up_cty_cty,up_cty_vty,up_vty_cty,up_vty_vty,up_ren,up_vl_vty,up_vl_cty,up_ltm_vty,up_ltm_cty,up_ltm_vl,shift,id in *.
+Ltac same_actions := intros;unfold funcomp;cbn [scons];repeat rewrite ?renRen_vl,?renRen_ltm,?renRen_vty,?renRen_cty;
+ first [reflexivity|rewrite ?rinstId'_vl,?rinstId'_ltm,?rinstId'_vty,?rinstId'_cty;reflexivity|ext_ren;reflexivity].
+Ltac lifted H := constructor;intros [|i];cbn [bindv bindl bindV bindC alpha beta values bits symbols scons];
+ try project H;try reflexivity;rens;cbn [scons];unfold funcomp;try project H;try reflexivity;
+ replace_proj H;unfold lift_vl;lift_fuse;ext_sub;same_actions.
+Lemma map_v e f a b v l (H:maps e f a b v l) :
+ maps (bindv e) (bindv f) a b (up_vl_vl v) (up_vl_ltm l).
+Proof. lifted H. Qed.
+Lemma map_l e f a b v l (H:maps e f a b v l) :
+ maps (bindl e) (bindl f) a b v (up_ltm_ltm l).
+Proof. lifted H. Qed.
+Lemma map_V e f a b v l (H:maps e f a b v l) :
+ maps (bindV e) (bindV f) (up_vty_vty a) (up_vty_cty b) (up_vty_vl v) (up_vty_ltm l).
+Proof. lifted H. Qed.
+Lemma map_C e f a b v l (H:maps e f a b v l) :
+ maps (bindC e) (bindC f) (up_cty_vty a) (up_cty_cty b) (up_vl_vl (up_cty_vl v)) (up_vl_ltm (up_cty_ltm l)).
+Proof. lifted H. Qed.
+Lemma change_maps e f a b v l a' b' v' l' : maps e f a b v l ->
+ (forall i,a' i=a i) -> (forall i,b' i=b i) -> (forall i,v' i=v i) -> (forall i,l' i=l i) -> maps e f a' b' v' l'.
+Proof. intros H A B V L;constructor;intro i;[rewrite <-(ma H)|rewrite <-(mb H)|rewrite <-(mv H)|rewrite <-(ms H)|rewrite <-(ml H)];ext_sub;assumption. Qed.
+Ltac idlift := intros;unfold up_vl_vty,up_vl_cty,up_ltm_vty,up_ltm_cty,up_ltm_vl,funcomp;rewrite ?rinstId'_vty,?rinstId'_cty,?rinstId'_vl;reflexivity.
+Lemma map_v' e f a b v l (H:maps e f a b v l) :
+ maps (bindv e) (bindv f) (up_vl_vty a) (up_vl_cty b) (up_vl_vl v) (up_vl_ltm l).
+Proof. eapply change_maps;[apply map_v,H|..];idlift. Qed.
+Lemma map_l' e f a b v l (H:maps e f a b v l) :
+ maps (bindl e) (bindl f) (up_ltm_vty a) (up_ltm_cty b) (up_ltm_vl v) (up_ltm_ltm l).
+Proof. eapply change_maps;[apply map_l,H|..];idlift. Qed.
+Lemma map_C' e f a b v l (H:maps e f a b v l) :
+ maps (bindC e) (bindC f) (up_vl_vty(up_cty_vty a)) (up_vl_cty(up_cty_cty b)) (up_vl_vl (up_cty_vl v)) (up_vl_ltm (up_cty_ltm l)).
+Proof. eapply change_maps;[apply map_C,H|..];idlift. Qed.
+Create HintDb marker.
+#[local] Hint Resolve map_v' map_l' map_V map_C' mapped_v mapped_c mapped_l mapped_flag mv ml : marker.
+Lemma cov_prog : (forall x e f a b v l, maps e f a b v l -> subst_vl a b v (val e x) = val f x) /\
+ (forall m e f a b v l, maps e f a b v l -> subst_cm a b v (prog e m) = prog f m).
+Proof. apply vl_cm_ind;intros;cbn [val prog subst_vl subst_cm];try reflexivity;repeat first [solve [eauto 6 with marker]|progress f_equal]. Qed.
+Lemma cov_formula x : forall e f a b v l, maps e f a b v l -> subst_ltm a b v l (formula e x)=formula f x.
+Proof. induction x;intros;cbn [formula subst_ltm];try reflexivity;repeat first [solve [eauto 6 with marker]|solve [eapply (proj1 cov_prog);eauto with marker]|progress f_equal]. Qed.
+Record selects e f (a b v l:nat->nat) := Sel {
+ sa:forall i,alpha e(a i)=alpha f i; sb:forall i,beta e(b i)=beta f i;
+ sv:forall i,values e(v i)=values f i; ss:forall i,bits e(b i)=bits f i;
+ sl:forall i,symbols e(l i)=symbols f i }.
+Arguments sa {_ _ _ _ _ _} _ _.
+Arguments sb {_ _ _ _ _ _} _ _.
+Arguments sv {_ _ _ _ _ _} _ _.
+Arguments ss {_ _ _ _ _ _} _ _.
+Arguments sl {_ _ _ _ _ _} _ _.
+Lemma code_lren T a b : codeL(ren_lty a b T)=ren_lty a b(codeL T).
+Proof. induction T;cbn;try reflexivity;f_equal;first [assumption|apply (proj1 code_ren)]. Qed.
+Lemma select_v e f a b v l (H:selects e f a b v l) T : annV e (ren_vty a b T)=annV f T.
+Proof. unfold annV;rewrite (proj1 code_ren),renSubst_vty;apply ext_vty;[apply (sa H)|apply (sb H)]. Qed.
+Lemma select_c e f a b v l (H:selects e f a b v l) T : annC e (ren_cty a b T)=annC f T.
+Proof. unfold annC;rewrite (proj2 code_ren),renSubst_cty;apply ext_cty;[apply (sa H)|apply (sb H)]. Qed.
+Lemma select_l e f a b v l (H:selects e f a b v l) T : annL e (ren_lty a b T)=annL f T.
+Proof. unfold annL;rewrite code_lren,renSubst_lty;apply ext_lty;[apply (sa H)|apply (sb H)]. Qed.
+Lemma select_flag e f a b v l (H:selects e f a b v l) T : flag e (ren_cty a b T)=flag f T.
+Proof. destruct T;cbn;try reflexivity;apply (ss H). Qed.
+Ltac selrewrite H := first [rewrite (sa H)|rewrite (sb H)|rewrite (sv H)|rewrite (ss H)|rewrite (sl H)].
+Ltac select_lifted H := constructor;intros [|i];cbn [bindv bindl bindV bindC alpha beta values bits symbols scons];
+ try reflexivity; rens;unfold_ups;unfold upRen_vl_ltm,upRen_cty_ltm,upRen_vty_ltm,upRen_ltm_vty,upRen_ltm_cty,upRen_ltm_vl,upRen_ltm_ltm,funcomp;cbn [scons up_ren];try reflexivity;selrewrite H;reflexivity.
+Lemma sel_bindv e f a b v l (H:selects e f a b v l): selects (bindv e) (bindv f) a b (up_ren v) l.
+Proof. select_lifted H. Qed.
+Lemma sel_bindl e f a b v l (H:selects e f a b v l): selects (bindl e) (bindl f) a b v (up_ren l).
+Proof. select_lifted H. Qed.
+Lemma sel_bindV e f a b v l (H:selects e f a b v l): selects (bindV e) (bindV f) (up_ren a) b v l.
+Proof. select_lifted H. Qed.
+Lemma sel_bindC e f a b v l (H:selects e f a b v l): selects (bindC e) (bindC f) a (up_ren b) v l.
+Proof. select_lifted H. Qed.
+#[local] Hint Resolve sel_bindv sel_bindl sel_bindV sel_bindC select_v select_c select_l select_flag sv sl : marker.
+Ltac ur := unfold_ups;unfold upRen_vl_ltm,upRen_cty_ltm,upRen_vty_ltm,upRen_ltm_vty,upRen_ltm_cty,upRen_ltm_vl,upRen_ltm_ltm.
+Lemma sel_prog : (forall x e f a b v l, selects e f a b v l -> val e (ren_vl a b v x)=val f x) /\
+ (forall x e f a b v l, selects e f a b v l -> prog e (ren_cm a b v x)=prog f x).
+Proof. apply vl_cm_ind;intros;cbn [val prog ren_vl ren_cm];ur;try reflexivity;repeat first [solve [eauto 6 with marker]|progress f_equal]. Qed.
+Lemma sel_formula x : forall e f a b v l, selects e f a b v l -> formula e (ren_ltm a b v l x)=formula f x.
+Proof. induction x;intros;cbn [formula ren_ltm];ur;try reflexivity;
+ repeat first [solve [eauto 6 with marker]|solve [eapply (proj1 sel_prog);eauto with marker]|progress f_equal]. Qed.
+Definition ren_env e a b v l := Env (fun i=>ren_vl a b v (bits e i)) (fun i=>ren_vl a b v (values e i))
+ (fun i=>ren_ltm a b v l (symbols e i)) (fun i=>ren_vty a b (alpha e i)) (fun i=>ren_cty a b (beta e i)).
+Lemma rename_map e a b v l : maps e (ren_env e a b v l) (funcomp var_vty a) (funcomp var_cty b) (funcomp var_vl v) (funcomp var_ltm l).
+Proof. constructor;intros;cbn [ren_env alpha beta values bits symbols];symmetry;apply rinstInst'_vty ||apply rinstInst'_cty ||apply rinstInst'_vl ||apply rinstInst'_ltm. Qed.
+Lemma cov_renV e a b v l T : annV (ren_env e a b v l) T=ren_vty a b (annV e T).
+Proof. rewrite rinstInst'_vty;symmetry;eapply mapped_v,rename_map. Qed.
+Lemma cov_renC e a b v l T : annC (ren_env e a b v l) T=ren_cty a b (annC e T).
+Proof. rewrite rinstInst'_cty;symmetry;eapply mapped_c,rename_map. Qed.
+Lemma cov_renL e a b v l T : annL (ren_env e a b v l) T=ren_lty a b (annL e T).
+Proof. rewrite rinstInst'_lty;symmetry;eapply mapped_l,rename_map. Qed.
+Lemma cov_flag e a b v l T : flag (ren_env e a b v l) T=ren_vl a b v (flag e T).
+Proof. rewrite rinstInst'_vl;symmetry;eapply mapped_flag,rename_map. Qed.
+Lemma cov_renv e a b v l x : val (ren_env e a b v l) x=ren_vl a b v (val e x).
+Proof. rewrite rinstInst'_vl;symmetry;eapply (proj1 cov_prog),rename_map. Qed.
+Lemma cov_renc e a b v l x : prog (ren_env e a b v l) x=ren_cm a b v (prog e x).
+Proof. rewrite rinstInst'_cm;symmetry;eapply (proj2 cov_prog),rename_map. Qed.
+Lemma cov_renp e a b v l x : formula (ren_env e a b v l) x=ren_ltm a b v l (formula e x).
+Proof. rewrite rinstInst'_ltm;symmetry;eapply cov_formula,rename_map. Qed.
+Ltac bindshift := constructor;intro i;cbn [bindv bindl bindV bindC ren_env alpha beta values bits symbols];rens;unfold funcomp,lift_vl;cbn [scons];rewrite ?rinstId'_vty,?rinstId'_cty,?rinstId'_vl,?rinstId'_ltm;reflexivity.
+Lemma shiftv e : selects (bindv e) (ren_env e id id shift id) id id shift id.
+Proof. bindshift. Qed.
+Lemma shiftl e : selects (bindl e) (ren_env e id id id shift) id id id shift.
+Proof. bindshift. Qed.
+Lemma shiftV_e e : selects (bindV e) (ren_env e shift id id id) shift id id id.
+Proof. bindshift. Qed.
+Lemma shiftC_e e : selects (bindC e) (ren_env e id shift shift id) id shift id id.
+Proof. bindshift. Qed.
+Record assigned e f (a:nat->vty)(b:nat->cty)(v:nat->vl)(l:nat->ltm) := Assign {
+ aa:forall i,annV e (a i)=alpha f i; ab:forall i,annC e (b i)=beta f i;
+ av:forall i,val e (v i)=values f i; af:forall i,flag e (b i)=bits f i;
+ al:forall i,formula e (l i)=symbols f i }.
+Arguments aa {_ _ _ _ _ _} _ _.
+Arguments ab {_ _ _ _ _ _} _ _.
+Arguments av {_ _ _ _ _ _} _ _.
+Arguments af {_ _ _ _ _ _} _ _.
+Arguments al {_ _ _ _ _ _} _ _.
+Lemma codel_sub T a b : codeL(subst_lty a b T)=subst_lty (funcomp codeV a)(funcomp codeC b)(codeL T).
+Proof. induction T;cbn;try reflexivity;f_equal;first [assumption|apply (proj1 code_typ)]. Qed.
+Lemma assignV e f a b v l (H:assigned e f a b v l) T : annV e (subst_vty a b T)=annV f T.
+Proof. unfold annV;rewrite (proj1 code_typ),substSubst_vty;apply ext_vty;[apply (aa H)|apply (ab H)]. Qed.
+Lemma assignC e f a b v l (H:assigned e f a b v l) T : annC e (subst_cty a b T)=annC f T.
+Proof. unfold annC;rewrite (proj2 code_typ),substSubst_cty;apply ext_cty;[apply (aa H)|apply (ab H)]. Qed.
+Lemma assignL e f a b v l (H:assigned e f a b v l) T : annL e (subst_lty a b T)=annL f T.
+Proof. unfold annL;rewrite codel_sub,substSubst_lty;apply ext_lty;[apply (aa H)|apply (ab H)]. Qed.
+Lemma assign_flag e f a b v l (H:assigned e f a b v l) T : flag e (subst_cty a b T)=flag f T.
+Proof. destruct T;cbn;try reflexivity;apply (af H). Qed.
+Ltac assign_lift H S := constructor;intros [|i];cbn [bindv bindl bindV bindC alpha beta values bits symbols scons];
+  rens;unfold funcomp;cbn [scons annV annC flag val formula];try reflexivity;
+  first [rewrite (select_v _ _ _ _ _ _ S), cov_renV|rewrite (select_c _ _ _ _ _ _ S),cov_renC|
+    rewrite (select_flag _ _ _ _ _ _ S),cov_flag|rewrite ((proj1 sel_prog) _ _ _ _ _ _ _ S),cov_renv|
+    rewrite (sel_formula _ _ _ _ _ _ _ S),cov_renp];
+  rewrite ?(aa H),?(ab H),?(av H),?(af H),?(al H);unfold lift_vl;rewrite ?rinstId'_vty,?rinstId'_cty,?rinstId'_vl;reflexivity.
+Lemma ass_v e f a b v l (H:assigned e f a b v l) :
+ assigned (bindv e) (bindv f) (up_vl_vty a) (up_vl_cty b) (up_vl_vl v) (up_vl_ltm l).
+Proof. assign_lift H (shiftv e). Qed.
+Lemma ass_l e f a b v l (H:assigned e f a b v l) :
+ assigned (bindl e) (bindl f) (up_ltm_vty a) (up_ltm_cty b) (up_ltm_vl v) (up_ltm_ltm l).
+Proof. assign_lift H (shiftl e). Qed.
+Lemma ass_V e f a b v l (H:assigned e f a b v l) :
+ assigned (bindV e) (bindV f) (up_vty_vty a) (up_vty_cty b) (up_vty_vl v) (up_vty_ltm l).
+Proof. assign_lift H (shiftV_e e). Qed.
+Lemma ass_C e f a b v l (H:assigned e f a b v l) :
+ assigned (bindC e) (bindC f) (up_cty_vty a) (up_cty_cty b) (up_cty_vl v) (up_cty_ltm l).
+Proof. assign_lift H (shiftC_e e). Qed.
+#[local] Hint Resolve ass_v ass_l ass_V ass_C assignV assignC assignL assign_flag av al : marker.
+Lemma ass_prog : (forall x e f a b v l, assigned e f a b v l -> val e (subst_vl a b v x)=val f x) /\
+ (forall x e f a b v l, assigned e f a b v l -> prog e (subst_cm a b v x)=prog f x).
+Proof. apply vl_cm_ind;intros;cbn [val prog subst_vl subst_cm];try reflexivity;repeat first [solve [eauto 6 with marker]|progress f_equal]. Qed.
+Lemma ass_formula x : forall e f a b v l, assigned e f a b v l -> formula e (subst_ltm a b v l x)=formula f x.
+Proof. induction x;intros;cbn [formula subst_ltm];try reflexivity;
+ repeat first [solve [eauto 6 with marker]|solve [eapply (proj1 ass_prog);eauto with marker]|progress f_equal]. Qed.
+Definition post e a b v l := Env (fun i=>subst_vl a b v (bits e i)) (fun i=>subst_vl a b v (values e i))
+ (fun i=>subst_ltm a b v l (symbols e i)) (fun i=>subst_vty a b (alpha e i)) (fun i=>subst_cty a b (beta e i)).
+Lemma postmap e a b v l : maps e (post e a b v l) a b v l.
+Proof. constructor;reflexivity. Qed.
+Lemma join_v e f a b v l A B V L (H:assigned e (post f A B V L) a b v l) x :
+ val e (subst_vl a b v x)=subst_vl A B V (val f x).
+Proof. rewrite ((proj1 ass_prog) _ _ _ _ _ _ _ H);symmetry;eapply (proj1 cov_prog),postmap. Qed.
+Lemma join_c e f a b v l A B V L (H:assigned e (post f A B V L) a b v l) x :
+ prog e (subst_cm a b v x)=subst_cm A B V (prog f x).
+Proof. rewrite ((proj2 ass_prog) _ _ _ _ _ _ _ H);symmetry;eapply (proj2 cov_prog),postmap. Qed.
+Lemma join_p e f a b v l A B V L (H:assigned e (post f A B V L) a b v l) x :
+ formula e (subst_ltm a b v l x)=subst_ltm A B V L (formula f x).
+Proof. rewrite (ass_formula _ _ _ _ _ _ _ H);symmetry;eapply cov_formula,postmap. Qed.
+Lemma join_T e f a b v l A B V L (H:assigned e (post f A B V L) a b v l) x :
+ annC e (subst_cty a b x)=subst_cty A B (annC f x).
+Proof. rewrite (assignC _ _ _ _ _ _ H);symmetry;eapply mapped_c,postmap. Qed.
+Ltac finish_id := first [reflexivity|symmetry;apply instId'_vty||apply instId'_cty||apply instId'_vl||apply instId'_ltm|
+ symmetry;etransitivity;[ext_sub;reflexivity|apply instId'_vty||apply instId'_cty||apply instId'_vl||apply instId'_ltm]].
+Ltac single := constructor;intros [|i];cbn [post bindv bindl bindV bindC alpha beta values bits symbols scons];
+ unfold annV,annC,flag;cbn [codeV codeC subst_vty subst_cty val formula];rens;unfold funcomp,lift_vl;cbn [scons];
+ lift_fuse;cbn [subst_vty subst_cty subst_vl subst_ltm scons];try finish_id.
+Lemma one_v e x : assigned e (post (bindv e) var_vty var_cty (scons (val e x) var_vl) var_ltm)
+ var_vty var_cty (scons x var_vl) var_ltm.
+Proof. single. Qed.
+Lemma two_v e x y : assigned e (post (bindv(bindv e)) var_vty var_cty (scons (val e y) (scons (val e x) var_vl)) var_ltm)
+ var_vty var_cty (scons y(scons x var_vl)) var_ltm.
+Proof. single. all: destruct i;cbn [scons val];unfold funcomp;cbn [scons];lift_fuse;cbn [subst_vl scons];finish_id. Qed.
+Lemma one_l e x : assigned e (post (bindl e) var_vty var_cty var_vl (scons (formula e x) var_ltm))
+ var_vty var_cty var_vl (scons x var_ltm).
+Proof. single. Qed.
+Lemma one_V e x : assigned e (post (bindV e) (scons (annV e x) var_vty) var_cty var_vl var_ltm)
+ (scons x var_vty) var_cty var_vl var_ltm.
+Proof. single. Qed.
+Lemma one_C e x : assigned e (post (bindC e) var_vty (scons (annC e x) var_cty) (scons (flag e x) var_vl) var_ltm)
+ var_vty (scons x var_cty) var_vl var_ltm.
+Proof. single. Qed.
+Lemma p_v e p x : formula e (instP_vl p x)=instP_vl (formula(bindv e)p)(val e x).
+Proof. eapply join_p,one_v. Qed.
+Lemma p_l e p x : formula e (instP_ltm p x)=instP_ltm (formula(bindl e)p)(formula e x).
+Proof. eapply join_p,one_l. Qed.
+Lemma p_V e p x : formula e (instP_vty p x)=instP_vty (formula(bindV e)p)(annV e x).
+Proof. eapply join_p,one_V. Qed.
+Lemma p_C e p x : formula e (instP_cty p x)=instP_vl (subst_ltm var_vty (scons (annC e x) var_cty)
+ (up_vl_vl var_vl) (up_vl_ltm var_ltm) (formula(bindC e)p)) (flag e x).
+Proof. unfold instP_cty,instP_vl;rewrite (join_p _ _ _ _ _ _ _ _ _ _ (one_C e x)),substSubst_ltm.
+ apply ext_ltm;intros [|i];unfold funcomp;cbn [scons];rewrite ?instId'_cty;reflexivity. Qed.
+Lemma c_v e p x : prog e (vsubst1 p x)=vsubst1 (prog(bindv e)p)(val e x).
+Proof. eapply join_c,one_v. Qed.
+Lemma c_v2 e p x y : prog e (vsubst2 p x y)=vsubst2 (prog(bindv(bindv e))p)(val e x)(val e y).
+Proof. eapply join_c,two_v. Qed.
+Lemma c_V e p x : prog e (tsubstV p x)=tsubstV (prog(bindV e)p)(annV e x).
+Proof. eapply join_c,one_V. Qed.
+Lemma c_C e p x : prog e (tsubstC p x)=vsubst1 (subst_cm var_vty (scons (annC e x) var_cty)
+ (up_vl_vl var_vl) (prog(bindC e)p)) (flag e x).
+Proof. unfold tsubstC,vsubst1;rewrite (join_c _ _ _ _ _ _ _ _ _ _ (one_C e x)),substSubst_cm.
+ apply ext_cm;intros [|i];unfold funcomp;cbn [scons];rewrite ?instId'_cty;reflexivity. Qed.
+Lemma ty_V e B A : annC e (vinst B A)=vinst (annC(bindV e)B)(annV e A).
+Proof. eapply join_T,one_V. Qed.
+Lemma ty_C e B C : annC e (cinst B C)=cinst (annC(bindC e)B)(annC e C).
+Proof. eapply join_T,one_C. Qed.

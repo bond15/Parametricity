@@ -1,0 +1,82 @@
+(* Context and connective equations for the certificate interpretation. A computational type binder inserts an additional Boolean value binder. The rotation in f_comm_C moves that value across the two coordinates of a computation relation. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain CodeModel MarkerSub MarkerTyping.
+Import ListNotations.
+Open Scope prop_scope.
+Lemma f_shiftv e x : formula (bindv e) (lift_vl x)=lift_vl (formula e x).
+Proof. unfold lift_vl;rewrite (sel_formula _ _ _ _ _ _ _ (shiftv e)),cov_renp;reflexivity. Qed.
+Lemma f_shiftl e x : formula (bindl e) (lift_ltm x)=lift_ltm (formula e x).
+Proof. unfold lift_ltm;rewrite (sel_formula _ _ _ _ _ _ _ (shiftl e)),cov_renp;reflexivity. Qed.
+Lemma f_shiftV e x : formula (bindV e) (lift_vty x)=lift_vty (formula e x).
+Proof. unfold lift_vty;rewrite (sel_formula _ _ _ _ _ _ _ (shiftV_e e)),cov_renp;reflexivity. Qed.
+Lemma f_shiftC e x : formula (bindC e) (lift_cty x)=lift_vl(lift_cty(formula e x)).
+Proof. unfold lift_vl,lift_cty;rewrite (sel_formula _ _ _ _ _ _ _ (shiftC_e e)),cov_renp,renRen_ltm;apply extRen_ltm;reflexivity. Qed.
+Lemma c_shiftv e x : prog (bindv e) (ren_cm id id shift x)=ren_cm id id shift (prog e x).
+Proof. rewrite ((proj2 sel_prog) _ _ _ _ _ _ _ (shiftv e)),cov_renc;reflexivity. Qed.
+Lemma v_shiftv e x : val (bindv e) (ren_vl id id shift x)=ren_vl id id shift (val e x).
+Proof. rewrite ((proj1 sel_prog) _ _ _ _ _ _ _ (shiftv e)),cov_renv;reflexivity. Qed.
+Lemma c_shiftV e x : prog (bindV e) (ren_cm shift id id x)=ren_cm shift id id (prog e x).
+Proof. rewrite ((proj2 sel_prog) _ _ _ _ _ _ _ (shiftV_e e)),cov_renc;reflexivity. Qed.
+Lemma c_shiftC e x : prog (bindC e) (ren_cm id shift id x)=ren_cm id shift shift (prog e x).
+Proof. rewrite ((proj2 sel_prog) _ _ _ _ _ _ _ (shiftC_e e)),cov_renc;reflexivity. Qed.
+Lemma Ct_shiftV e B : annC(bindV e)(ren_cty shift id B)=ren_cty shift id (annC e B).
+Proof. rewrite (select_c _ _ _ _ _ _ (shiftV_e e)),cov_renC;reflexivity. Qed.
+Lemma Ct_shiftC e B : annC(bindC e)(ren_cty id shift B)=ren_cty id shift (annC e B).
+Proof. rewrite (select_c _ _ _ _ _ _ (shiftC_e e)),cov_renC;reflexivity. Qed.
+Lemma shift_ctx_v e P : map (formula(bindv e)) (map lift_vl P)=map lift_vl (map (formula e) P).
+Proof. rewrite !map_map;apply map_ext;apply f_shiftv. Qed.
+Lemma shift_ctx_l e P : map (formula(bindl e)) (map lift_ltm P)=map lift_ltm (map (formula e) P).
+Proof. rewrite !map_map;apply map_ext;apply f_shiftl. Qed.
+Lemma shift_ctx_V e P : map (formula(bindV e)) (map lift_vty P)=map lift_vty (map (formula e) P).
+Proof. rewrite !map_map;apply map_ext;apply f_shiftV. Qed.
+Lemma shift_ctx_C e P : map (formula(bindC e)) (map lift_cty P)=map lift_vl (map lift_cty (map (formula e) P)).
+Proof. rewrite !map_map;apply map_ext;apply f_shiftC. Qed.
+Lemma shift_ctx_vv e P : map (formula(bindv(bindv e))) (map (fun x=>lift_vl(lift_vl x)) P)=
+ map (fun x=>lift_vl(lift_vl x)) (map (formula e) P).
+Proof. rewrite !map_map;apply map_ext;intro x;rewrite !f_shiftv;reflexivity. Qed.
+Lemma code_step x y (C:lstep x y) : forall e,lstep (formula e x)(formula e y).
+Proof. induction C;intro;cbn [formula];try rewrite p_v;eauto using lstep. Qed.
+Lemma code_conv x y (C:lconv x y) : forall e,lconv (formula e x)(formula e y).
+Proof. induction C;intro;eauto using lconv,code_step. Qed.
+Ltac sel_fuse := repeat first [rewrite renRen_vty|rewrite renRen_cty|rewrite renRen_vl|rewrite renRen_ltm|
+ rewrite rinstId'_vty|rewrite rinstId'_cty|rewrite rinstId'_vl|rewrite rinstId'_ltm].
+Ltac permutation := constructor;intros [|[|[|[|i]]]];cbn [ren_env bindv bindV bindC bindl alpha beta values bits symbols scons];rens;unfold funcomp,lift_vl,lift_ltm;cbn [Datatypes.id scons sh2 Nat.add rot3 swap01];sel_fuse;
+ first [reflexivity|ext_ren;intros [|[|i]];reflexivity].
+Lemma past_log_value e : selects (bindv(bindl e)) (ren_env (bindv e) id id id shift) id id id shift.
+Proof. permutation. Qed.
+Lemma lift_value_under_log e p : formula(bindv(bindl e))(lift_ltm p)=lift_ltm (formula(bindv e)p).
+Proof. unfold lift_ltm;rewrite (sel_formula _ _ _ _ _ _ _ (past_log_value e)),cov_renp;reflexivity. Qed.
+Lemma mand e p q : formula e (p ∧ q)=(formula e p ∧ formula e q).
+Proof. unfold PAnd;cbn [formula annL codeL subst_lty symbols bindl up_ltm_ltm];rewrite !f_shiftl;reflexivity. Qed.
+Lemma mex e A p : formula e (PExV A p)=PExV (annV e A)(formula(bindv e)p).
+Proof. unfold PExV;cbn [formula annL codeL subst_lty symbols bindl up_ltm_ltm];rewrite lift_value_under_log;reflexivity. Qed.
+Lemma val2_sel e : selects (bindv(bindv e)) (ren_env e id id sh2 id) id id sh2 id.
+Proof. permutation. Qed.
+Lemma f2 e p : formula(bindv(bindv e))(lift_vln 2 p)=lift_vln 2 (formula e p).
+Proof. unfold lift_vln;rewrite (sel_formula _ _ _ _ _ _ _ (val2_sel e)),cov_renp;reflexivity. Qed.
+Lemma v2 e x : val (bindv(bindv e))(ren_vl id id sh2 x)=ren_vl id id sh2(val e x).
+Proof. rewrite ((proj1 sel_prog) _ _ _ _ _ _ _ (val2_sel e)),cov_renv;reflexivity. Qed.
+Lemma val4_sel e : selects (bindv(bindv(bindv(bindv e)))) (ren_env e id id (fun i=>4+i) id) id id (fun i=>4+i) id.
+Proof. permutation. Qed.
+Lemma f4 e p : formula(bindv(bindv(bindv(bindv e))))(lift_vln 4 p)=lift_vln 4(formula e p).
+Proof. unfold lift_vln;rewrite (sel_formula _ _ _ _ _ _ _ (val4_sel e)),cov_renp;reflexivity. Qed.
+Lemma mfix e B C R : formula e (FixClosed B C R)=FixClosed (annC e B)(annC e C)(formula e R).
+Proof. unfold FixClosed,appC,app2;cbn [formula val prog];rewrite !f2,!f4;reflexivity. Qed.
+Lemma map2 e P : map (formula(bindv(bindv e))) (map (lift_vln 2) P)=map (lift_vln 2) (map (formula e) P).
+Proof. rewrite !map_map;apply map_ext;intro;apply f2. Qed.
+Lemma f_swap e p : formula(bindv(bindv e))(ren_ltm id id swap01 id p)=ren_ltm id id swap01 id (formula(bindv(bindv e))p).
+Proof. assert (R:selects (bindv(bindv e)) (ren_env (bindv(bindv e)) id id swap01 id) id id swap01 id) by permutation.
+ rewrite (sel_formula _ _ _ _ _ _ _ R),cov_renp;reflexivity. Qed.
+Lemma f_rot e p : formula(bindv(bindv(bindv e)))(ren_ltm id id rot3 id p)=ren_ltm id id rot3 id (formula(bindv(bindv(bindv e)))p).
+Proof. assert (R:selects (bindv(bindv(bindv e))) (ren_env (bindv(bindv(bindv e))) id id rot3 id) id id rot3 id) by permutation.
+ rewrite (sel_formula _ _ _ _ _ _ _ R),cov_renp;reflexivity. Qed.
+Lemma f_comm_l e p : formula(bindv(bindv(bindl e)))p=formula(bindl(bindv(bindv e)))p.
+Proof. assert (R:selects (bindv(bindv(bindl e))) (bindl(bindv(bindv e))) id id id id) by permutation.
+ pose proof (sel_formula p _ _ _ _ _ _ R) as H;rewrite rinstId'_ltm in H;exact H. Qed.
+Lemma f_comm_V e p : formula(bindv(bindv(bindV e)))p=formula(bindV(bindv(bindv e)))p.
+Proof. assert (R:selects (bindv(bindv(bindV e))) (bindV(bindv(bindv e))) id id id id) by permutation.
+ pose proof (sel_formula p _ _ _ _ _ _ R) as H;rewrite rinstId'_ltm in H;exact H. Qed.
+Lemma f_comm_C e p : formula(bindv(bindv(bindC e)))p=ren_ltm id id rot3 id (formula(bindC(bindv(bindv e)))p).
+Proof. assert (R:selects (bindv(bindv(bindC e))) (ren_env (bindC(bindv(bindv e))) id id rot3 id) id id id id) by permutation.
+ pose proof (sel_formula p _ _ _ _ _ _ R) as H;rewrite rinstId'_ltm,cov_renp in H;exact H. Qed.

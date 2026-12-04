@@ -1,0 +1,47 @@
+(* With every identity-extension axiom deleted, ordinary deduction from
+   two explicit closed formulas still gives an observationally false
+   closed program equation. Only self-relatedness, the reflexive direction
+   of identity extension, occurs in the two formulas. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload ReaderRule GeneratorRule.
+Import ListNotations.
+
+Definition self_body B := app2 (relVF (TU B) eqEnv) (var_vl 0) (var_vl 0).
+Definition all_self B := PAllV (TU B) (self_body B).
+Definition reader_principle := all_self (TAllV body_type).
+Definition supplier_principle := all_self allocator_type.
+Definition hypotheses := [reader_principle; supplier_principle].
+
+Lemma principles_formed :
+  ([] ⨾ [] ⊢ₗF reader_principle : LProp) /\ ([] ⨾ [] ⊢ₗF supplier_principle : LProp).
+Proof. split; ltcF. Qed.
+
+Theorem from_two_sentences :
+  [] ⨾ [] ⨾ hypotheses ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls).
+Proof.
+  apply calls_from_generator.
+  - pose proof (F_Hyp [] [] hypotheses supplier_principle (or_intror (or_introl eq_refl))) as U.
+    exact (F_AllVE [] [] hypotheses (TU allocator_type) (self_body allocator_type)
+                   (VThunk allocator) U ltac:(tcF)).
+  - apply pair_from_reader.
+    set (h := related_keys :: map lift_vl (map lift_vl hypotheses)).
+    assert (U : keys ⨾ [] ⨾ h ⊩F reader_principle).
+    { apply F_Hyp; right; left; reflexivity. }
+    exact (F_AllVE keys [] h (TU (TAllV body_type)) (self_body (TAllV body_type))
+                   (VThunk reader) U ltac:(tcF)).
+Qed.
+
+Theorem two_sentences_have_an_unsound_equational_consequence :
+  ([] ⨾ [] ⨾ hypotheses ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls)) /\
+  ~ctx_equiv FPL [] (invoke_allocator VTru) (invoke_allocator VFls) TObs.
+Proof.
+  split; [exact from_two_sentences|].
+  intros [_ [_ test]]. destruct (test _ (CT_Hole FPL [] TObs)) as [same _].
+  assert (T : halts (invoke_allocator VTru) VTru)
+    by (eexists; unfold invoke_allocator, administrative, allocator, callback; cbn; run).
+  assert (F : halts (invoke_allocator VFls) VFls)
+    by (eexists; unfold invoke_allocator, administrative, allocator, callback; cbn; run).
+  discriminate (halts_det _ _ _ (proj1 (same _ ) T) F).
+Qed.
+Print Assumptions two_sentences_have_an_unsound_equational_consequence.

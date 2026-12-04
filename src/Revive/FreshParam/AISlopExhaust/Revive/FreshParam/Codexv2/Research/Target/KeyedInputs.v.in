@@ -1,0 +1,111 @@
+(* Every native inhabitant of a phantom keyed universal is self-related.
+   The two tested calls each allocate their own fresh key. Their instruction
+   sequences coincide, including allocation, application and key passing. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain TypeIrrelevance.
+From Revive.FreshParam Require Export SimpleEquality.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition phantom_keyed B := TAllV (ren_cty shift id B).
+Definition keyed_native T := TAllV (TArr (TCase (var_vty 0)) (ren_cty shift id T)).
+Lemma type_keyed e B : hLC e (phantom_keyed B)=keyed_native (hLC e B).
+Proof. unfold phantom_keyed,keyed_native,hLC;cbn [trC subst_cty subst_vty];rewrite (proj2 tr_ren),renSubst_cty,substRen_cty;do 2 f_equal;apply ext_cty;reflexivity. Qed.
+Lemma ren_keyed a b B : ren_cty a b (keyed_native B)=keyed_native(ren_cty a b B).
+Proof. unfold keyed_native;cbn [ren_cty ren_vty];do 2 f_equal;rewrite !renRen_cty;apply extRen_cty;reflexivity. Qed.
+Lemma outside_keyed B e : Hc (ren_cty shift id B)(hextV e)=Hc B (hrenA sh2 id id (fun i=>3+i) e).
+Proof. apply (proj2 H_renT);unfold heq;repeat split;reflexivity. Qed.
+Lemma world_vshift a b s ls : heq (hrenA s id id ls (same_world a b)) (same_world (fun i=>s(a i)) b).
+Proof. unfold heq;repeat split;intros;try reflexivity;apply ren_eqR. Qed.
+Lemma type_world_vshift a b s B : hLC (same_world (fun i=>s(a i)) b) B=ren_cty s id (hLC(same_world a b) B).
+Proof. unfold hLC;rewrite substRen_cty;apply ext_cty;reflexivity. Qed.
+Definition test_with_key f Y := New Y (App (TAppV (Force (ren_vl sh2 id shift f)) Y) (var_vl 0)).
+Lemma key_test_typed G f B Y : G ⊢Fv f:TU(keyed_native B) ->
+ shiftV (shiftV G) ⊢Fc test_with_key f Y:ren_cty sh2 id B.
+Proof.
+ intro F. pose proof (FTv_ren _ _ _ _ _ _ _ F (ren_ok_sh2V G)) as T.
+ change (shiftV (shiftV G) ⊢Fv ren_vl sh2 id id f:TU(ren_cty sh2 id (keyed_native B))) in T.
+ rewrite ren_keyed in T. unfold test_with_key.
+ replace (ren_vl sh2 id shift f) with (ren_vl id id shift (ren_vl sh2 id id f))
+ by (rewrite renRen_vl;apply extRen_vl;reflexivity).
+ eapply newapp_typed';[exact T|]. unfold vinst at 1;cbn [subst_cty subst_vty scons];f_equal;apply vinst_ren.
+Qed.
+
+(* At an import we need only that equality implies H. Reflection of H to
+   equality is needed at the argument of an arbitrary native function. *)
+Definition native_good B := forall G D P a b f,G ⊢Fv f:TU (hLC(same_world a b) B) ->
+ G ⨾ D ⨾ P ⊩F app2 (Hc B (same_world a b)) f f.
+Lemma good_from_eq B : eq_at_c B -> native_good B.
+Proof. intros H G D P a b f T;apply (proj2 (H G D P a b _ _ T T)),F_Refl,T. Qed.
+Lemma good_respects B : native_good B -> forall G D P a b f g,
+ G ⊢Fv f:TU (hLC(same_world a b) B) -> G ⨾ D ⨾ P ⊩F f =[TU (hLC(same_world a b) B)] g ->
+ G ⨾ D ⨾ P ⊩F app2 (Hc B (same_world a b)) f g.
+Proof.
+ intros H G D P a b f g T Eq. eapply rel_subst_r;[apply (proj2 H_form),same_formed|exact T|exact Eq|apply H,T].
+Qed.
+
+Theorem keyed_self B : native_good B -> native_good (phantom_keyed B).
+Proof.
+ intros E G D P a b f T. set (e:=same_world a b) in *.
+ rewrite type_keyed in T.
+ apply HAllV_I. rewrite outside_keyed;unfold e at 1;rewrite (proj2 H_ext B _ _ (world_vshift a b sh2 (fun i=>3+i))).
+ set (a':=fun i=>sh2(a i)). pose proof (type_world_vshift a b sh2 B) as Eq;fold a' e in Eq.
+ assert (T':forall Y,shiftV(shiftV G) ⊢Fc test_with_key f Y:hLC (same_world a' b) B)
+ by (intro Y;rewrite Eq;apply key_test_typed;exact T).
+ eapply (good_respects B E _ _ _ a' b);[constructor;apply T'|].
+ apply F_Annotation;[apply T'|apply T'|]. unfold test_with_key.
+ apply c_new,c_app;[apply c_av,(proj2 alike_refl)|constructor].
+Qed.
+
+Theorem unkeyed_self B : native_good B -> native_good (unused_universal B).
+Proof.
+ intros E G D P a b f T. set (e:=same_world a b) in *;rewrite type_unused in T.
+ apply HAllC_I. rewrite outside_unused;unfold e at 1;rewrite (proj2 H_ext B _ _ (world_shift a b sh2 (fun i=>3+i))).
+ set (b':=fun i=>sh2(b i)). pose proof (type_world_shift a b sh2 B) as Eq;fold b' e in Eq.
+ assert (Ty:forall Y,shiftC (shiftC G) ⊢Fc instantiate_u (ren_vl id sh2 id f) Y:hLC(same_world a b') B).
+ { intro Y;rewrite Eq;apply unused_call;exact (renamed_unused _ _ _ _ _ _ T (ren_ok_sh2C G)). }
+ eapply (good_respects B E _ _ _ a b');[constructor;apply Ty|].
+ apply F_Annotation;[apply Ty|apply Ty|constructor;apply (proj2 alike_refl)].
+Qed.
+Lemma arrow_self A B : eq_at_v A -> native_good B -> native_good (TArr A B).
+Proof.
+ intros VA CB G D P a b f F. set (e:=same_world a b) in *.
+ set (S:=hLV e A). set (T:=hLC e B). change (G ⊢Fv f:TU(TArr S T)) in F.
+ apply HArr_I. match goal with |- fderiv ?GG _ ?QQ _ => set (G':=GG);set (Q:=QQ) end.
+ assert (I2:heq (hV 2 e) e) by apply same_lift. rewrite (proj2 H_ext B _ _ I2).
+ assert (FX:G' ⊢Fv ren_vl id id sh2 f :TU(TArr S T)).
+ { apply (weakenFVn G G' 2 _ _ F). intros;reflexivity. }
+ assert (X:G' ⊢Fv var_vl 1 : S) by (constructor;reflexivity).
+ assert (Y:G' ⊢Fv var_vl 0 : S) by (constructor;reflexivity).
+ assert (xy:G' ⨾ D ⨾ Q ⊩F app2 (Hv A e) (var_vl 1) (var_vl 0)).
+ { apply F_Hyp. left. rewrite (proj1 H_ext A _ _ I2). reflexivity. }
+ pose proof (proj1 (VA _ D Q a b _ _ X Y) xy) as EQ.
+ eapply (good_respects B CB G' D Q a b);[constructor;eapply call_typed;eassumption|].
+ eapply call_respects;eassumption.
+Qed.
+
+Inductive good_type : cty -> Prop :=
+| good_simple B : simpleC B -> good_type B
+| good_keyed B : good_type B -> good_type (phantom_keyed B)
+| good_unkeyed B : good_type B -> good_type (unused_universal B)
+| good_arrow A B : simpleV A -> good_type B -> good_type (TArr A B).
+Theorem all_native_good B : good_type B -> native_good B.
+Proof.
+ induction 1.
+ - apply good_from_eq,(proj2 simple_collapses);assumption.
+ - apply keyed_self;assumption.
+ - apply unkeyed_self;assumption.
+ - apply arrow_self;[apply (proj1 simple_collapses)|];assumption.
+Qed.
+Inductive inputV : vty -> Prop :=
+| input_simple A : simpleV A -> inputV A
+| input_native B : native_good B -> inputV (TU B).
+Lemma input_thunk B : good_type B -> inputV (TU B).
+Proof. intro H;apply input_native,all_native_good,H. Qed.
+Lemma input_shape A : inputV A -> A=TBool \/ (exists i,A=var_vty i) \/ exists B,A=TU B.
+Proof. intros [A0 S|B S];[destruct S|];eauto 4. Qed.
+Lemma input_good A : inputV A -> forall G D P a b x,G ⊢Fv x:hLV(same_world a b) A ->
+ G ⨾ D ⨾ P ⊩F app2 (Hv A (same_world a b)) x x.
+Proof. intros [A0 H|B H];[apply simple_good,H|exact H]. Qed.
+Print Assumptions all_native_good.

@@ -1,0 +1,116 @@
+(* Internal consequence of the native free theorem. Its mathematical premise
+   is exactly the equality conclusion of GenericPayload.payload_independence,
+   written as a rule for this particular deep proof system. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain InputTypes OpenLogical Positive TypedSource PayloadSyntax.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition fresh_payload_rule := forall Γ Δ Φ f B A C v w,
+ Γ ⊢Fc f:consumer B -> Γ ⊢Fv v:A -> Γ ⊢Fv w:C ->
+ Γ ⨾ Δ ⨾ Φ ⊩F PEqC B (consume f A v) (consume f C w).
+Definition payload_consumer B := TAllV (TArr (var_vty 0) (ren_cty shift id B)).
+Lemma type_consumer e B : hLC e (payload_consumer B)=consumer (hLC e B).
+Proof. unfold payload_consumer,consumer,hLC;cbn [trC trV subst_cty subst_vty];rewrite (proj2 tr_ren),renSubst_cty,substRen_cty;do 3 f_equal;apply ext_cty;reflexivity. Qed.
+Lemma ren_consumer a b B : ren_cty a b (consumer B)=consumer(ren_cty a b B).
+Proof. unfold consumer;cbn [ren_cty ren_vty];do 3 f_equal;rewrite !renRen_cty;apply extRen_cty;reflexivity. Qed.
+Lemma payload_call Γ B f A : Γ ⊢Fc f:consumer B -> Γ ⊢Fc application f A:TArr A B.
+Proof.
+ intro F;apply T_New;[reflexivity|]. eapply T_App;[|apply T_Var;reflexivity].
+ replace (TArr (TCase A) (TArr A B)) with
+ (vinst (TArr (TCase (var_vty 0)) (TArr (var_vty 0) (ren_cty shift id B))) A).
+ - apply T_TAppV;[exact I|apply typed_cwk;exact F].
+ - cbn [vinst subst_cty subst_vty];rewrite <- (unused_result B A) at 2;reflexivity.
+Qed.
+Definition embedded f Y x := App (Force (VThunk (application f Y))) x.
+Lemma embedded_eq Γ Δ Φ B f Y x : Γ ⊢Fc f:consumer B -> Γ ⊢Fv x:Y ->
+ Γ ⨾ Δ ⨾ Φ ⊩F PEqC B (embedded f Y x) (consume f Y x).
+Proof. intros F X;eapply ceq_app_force;[apply payload_call,F|exact X]. Qed.
+Lemma embedded_typed Γ B f Y x : Γ ⊢Fc f:consumer B -> Γ ⊢Fv x:Y ->
+ Γ ⊢Fc embedded f Y x:B.
+Proof. intros F X;eapply T_App;[constructor;constructor;apply payload_call,F|exact X]. Qed.
+Lemma expose_test f Y x :
+ App (Force (ren_vl id id sh2 (VThunk(test_with_key f Y)))) x =
+ embedded (Force (ren_vl sh2 id sh2 f)) Y x.
+Proof.
+ unfold embedded,application,test_with_key;cbn [ren_vl ren_cm]. rewrite !rinstId'_vty.
+ rewrite !renRen_vl. repeat (f_equal;[try apply extRen_vl;reflexivity..]).
+Qed.
+
+Theorem payload_self B : fresh_payload_rule -> native_good B -> native_good (payload_consumer B).
+Proof.
+ intros Rule Body G D P a b f T. set (e:=same_world a b) in *;rewrite type_consumer in T.
+ apply HAllV_I,HArr_I.
+ rewrite <-lift_Hc,outside_keyed;unfold e;rewrite (proj2 H_ext B _ _ (world_vshift a b sh2 (fun i=>3+i))),
+ lift_Hc,(proj2 H_ext B _ _ (same_lift 2 _ _)).
+ set (a':=fun i=>sh2(a i));set (Y:=var_vty 1);set (Z:=var_vty 0);
+ set (G':=Z::Y::shiftV(shiftV G));set (F:=Force (ren_vl sh2 id sh2 f)).
+ pose proof (type_world_vshift a b sh2 B) as Eq;fold a' e in Eq.
+ assert (Ty: G' ⊢Fc F:consumer(hLC(same_world a' b) B)).
+ { rewrite Eq;constructor. pose proof (FTv_ren _ _ _ _ _ _ _ T (ren_ok_sh2V G)) as V.
+   change (shiftV(shiftV G) ⊢Fv ren_vl sh2 id id f:TU(ren_cty sh2 id (consumer (hLC e B)))) in V.
+   rewrite ren_consumer in V. replace (ren_vl sh2 id sh2 f) with (ren_vl id id sh2 (ren_vl sh2 id id f)) by (rewrite renRen_vl;apply extRen_vl;reflexivity).
+   apply (weakenFVn _ _ 2 _ _ V);intros;reflexivity. }
+ assert (L:G' ⊢Fv var_vl 1:Y) by (constructor;reflexivity).
+ assert (R:G' ⊢Fv var_vl 0:Z) by (constructor;reflexivity).
+ match goal with |- fderiv _ ?DD ?PP _ => set (D':=DD);set (P':=PP) end.
+ change (G' ⨾ D' ⨾ P' ⊩F appC (Hc B (same_world a' b))
+   (App (Force (ren_vl id id sh2 (VThunk(test_with_key f Y)))) (var_vl 1))
+   (App (Force (ren_vl id id sh2 (VThunk(test_with_key f Z)))) (var_vl 0))).
+ rewrite !expose_test;fold F.
+ pose proof (embedded_typed _ _ _ _ _ Ty L) as TL. pose proof (embedded_typed _ _ _ _ _ Ty R) as TR.
+ eapply (good_respects B Body _ _ _ a' b);[constructor;exact TL|].
+ eapply ceq_trans;[exact TL|apply embedded_eq;assumption|].
+ eapply ceq_trans;[eapply consume_typed;eassumption|apply Rule;[exact Ty|exact L|exact R]|].
+ eapply ceq_sym;[exact TR|apply embedded_eq;assumption].
+Qed.
+Theorem dependent_input_transfer T B m n : fresh_payload_rule -> good_type T -> observable B ->
+ [TU (payload_consumer T)] ⊢PLc m:B -> [TU (payload_consumer T)] ⊢PLc n:B ->
+ formed [TU (payload_consumer T)] [] [] (PEqC B m n) ->
+ map trV [TU(payload_consumer T)] ⨾ [] ⨾ [] ⊩F PEqC (trC B)
+ (WG [TU (payload_consumer T)] B (trc m)) (WG [TU (payload_consumer T)] B (trc n)).
+Proof.
+ intros F H;apply open_positive_transfer;constructor;[apply input_native,payload_self;[exact F|apply all_native_good,H]|constructor].
+Qed.
+Print Assumptions dependent_input_transfer.
+
+(* Each constructor consumes a structural native self-relatedness lemma.
+   The genuinely dependent consumer may recur inside the previous grammar. *)
+Inductive payload_type : cty -> Prop :=
+| payload_base T : simpleC T -> payload_type T
+| payload_result A T : simpleV A -> payload_type T -> payload_type (TArr A T)
+| payload_allV T : payload_type T -> payload_type (phantom_keyed T)
+| payload_allC T : payload_type T -> payload_type (unused_universal T)
+| payload_arg T : payload_type T -> payload_type (payload_consumer T).
+Lemma all_payload_good : fresh_payload_rule -> forall T,payload_type T -> native_good T.
+Proof.
+ intros Rule T Types;induction Types.
+ - apply good_from_eq,(proj2 simple_collapses);assumption.
+ - apply arrow_self;[apply (proj1 simple_collapses)|];assumption.
+ - apply keyed_self;assumption.
+ - apply unkeyed_self;assumption.
+ - apply payload_self;assumption.
+Qed.
+Inductive payload_input : vty -> Prop :=
+| payload_plain A : simpleV A -> payload_input A
+| payload_suspended T : payload_type T -> payload_input (TU T).
+Lemma all_payload_input : fresh_payload_rule -> forall A,payload_input A -> inputV A.
+Proof. intros Rule A [A0 T|B T];[apply input_simple,T|apply input_native,all_payload_good;assumption]. Qed.
+Inductive payload_output : cty -> Prop :=
+| out_obs : payload_output TObs
+| out_var i : payload_output (var_cty i)
+| out_arr A B : payload_input A -> payload_output B -> payload_output (TArr A B)
+| out_allV B : payload_output B -> payload_output (TAllV B)
+| out_allC B : payload_output B -> payload_output (TAllC B).
+Lemma all_payload_output : fresh_payload_rule -> forall B,payload_output B -> observable B.
+Proof. intros Rule B T;induction T;constructor;auto using all_payload_input. Qed.
+Theorem payload_contexts Γ B m n : fresh_payload_rule -> Forall payload_input Γ -> payload_output B ->
+ Γ ⊢PLc m:B -> Γ ⊢PLc n:B -> formed Γ [] [] (PEqC B m n) ->
+ map trV Γ ⨾ [] ⨾ [] ⊩F PEqC (trC B) (WG Γ B (trc m)) (WG Γ B (trc n)).
+Proof.
+ intros Rule G T;eapply open_positive_transfer.
+ - eapply Forall_impl;[|exact G];intros A;apply all_payload_input,Rule.
+ - apply all_payload_output;assumption.
+Qed.
+Print Assumptions payload_contexts.

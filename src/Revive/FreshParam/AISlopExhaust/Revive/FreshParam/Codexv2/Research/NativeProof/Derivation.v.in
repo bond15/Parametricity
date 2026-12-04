@@ -1,0 +1,69 @@
+(* Object-language inclusion in the archival FPL judgment, using the rule
+   declarations of the current PL. Only genuine source types occur after
+   the projection of possibly unformed intermediate proof nodes. *)
+From Stdlib Require Import List Bool.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Embedding Projection RelationalProjection FPLLogic.
+Import ListNotations.
+Open Scope prop_scope.
+
+Lemma native_value G v A : G ⊢PLv v:A -> map vtype G ⊢Fv value v:vtype A.
+Proof. intro X;apply (proj1 native_programs),pl_value,X. Qed.
+Lemma native_comp G m B : G ⊢PLc m:B -> map vtype G ⊢Fc program m:ctype B.
+Proof. intro X;apply (proj2 native_programs),pl_program,X. Qed.
+Lemma native_formation G D p t : G ⨾ D ⊢ₗ p:t -> map vtype G ⨾ map kind D ⊢ₗF formula p:kind t.
+Proof. intro T;apply native_formula,formed_projection,T. Qed.
+Lemma map_ren H a b g l :
+ map formula (map (ren_ltm a b g l) H)=map (ren_ltm a b g l) (map formula H).
+Proof. apply map_natural;intro;apply ren_formula. Qed.
+Lemma map_ren2 H : map formula (map (fun p=>lift_vl (lift_vl p)) H)=map (fun p=>lift_vl (lift_vl p)) (map formula H).
+Proof. apply map_natural;intro;unfold lift_vl;rewrite !ren_formula;reflexivity. Qed.
+
+Local Ltac normalize :=
+ repeat first [rewrite shift_V | rewrite shift_C | rewrite shift_logV | rewrite shift_logC |
+ rewrite map_ren2 | rewrite map_ren | rewrite project_fixclosed | rewrite project_iff |
+ rewrite project_adm | rewrite inst_value | rewrite inst_predicate | rewrite inst_vtype | rewrite inst_ctype |
+ rewrite subV | rewrite subC | rewrite beta_term | rewrite beta_pair | rewrite beta_typeV | rewrite beta_typeC |
+ rewrite rename_vtype | rewrite rename_ctype | rewrite rename_value | rewrite rename_program | rewrite ren_formula |
+ progress cbn [formula value program vtype ctype kind PEqC app2 appC eqR PNot PFalse map]].
+Local Ltac normalize_hyp H := revert H;normalize;intro H.
+Local Ltac transfer_evidence :=
+ repeat match goal with
+ | h:vtyped PL [] _ _ _ |- _=>let q:=fresh in pose proof (native_value _ _ _ h) as q;
+   generalize (pl_value _ _ _ h);clear h;normalize_hyp q
+ | h:ctyped PL [] _ _ _ |- _=>let q:=fresh in pose proof (native_comp _ _ _ h) as q;
+   generalize (pl_program _ _ _ h);clear h;normalize_hyp q
+ | h:ltyped _ _ _ _ |- _=>let q:=fresh in pose proof (native_formation _ _ _ _ h) as q;clear h;normalize_hyp q
+ end; intros.
+Local Ltac normalize_inputs :=
+ unfold lift_vl,lift_vty,lift_cty,lift_ltm in *;
+ repeat match goal with
+ | h:fderiv _ _ _ _ |- _=>let T:=type of h in
+   let K:=fresh in pose proof h as K;normalize_hyp K;
+   let U:=type of K in tryif constr_eq T U then (clear K;fail 1) else clear h
+ end;normalize.
+
+Theorem projected_derivation G D H p : G ⨾ D ⨾ H ⊩ p ->
+ map vtype G ⨾ map kind D ⨾ map formula H ⊩F formula p.
+Proof.
+ induction 1;transfer_evidence;normalize_inputs;
+ try solve [eauto 3 using F_Hyp,in_map,F_ImpI,F_ImpE,F_Conv,projected_conv];
+ try solve [econstructor;eassumption].
+ - rewrite !project_exists. cbn [formula value vtype]. rewrite rename_value.
+   apply F_SurjPair;assumption.
+ - apply F_IndB;rewrite ?inst_value in *;assumption.
+ - rewrite (proj1 projected_relations A _ _ compatible_identity).
+   rewrite <-(proj1 literal_relations (vtype A) (source_vtype A) eqEnv).
+   apply F_IdExtV;[first [apply source_vtype | apply osfree_source,source_vtype]|assumption|assumption].
+ - rewrite (proj2 projected_relations B _ _ compatible_identity).
+   rewrite <-(proj2 literal_relations (ctype B) (source_ctype B) eqEnv).
+   apply F_IdExtC;[first [apply source_ctype | apply osfree_source,source_ctype]|assumption|assumption].
+ - set (r:=project ρ). assert (C:compatible ρ r) by apply compatible_project.
+   rewrite (left_program ρ r B C),(right_program ρ r B C),(proj2 projected_relations B ρ r C).
+   rewrite <-(proj2 literal_relations (ctype B) (source_ctype B) r).
+   apply F_CompRel.
+   + intro i;exact (native_formation _ _ _ _ (H0 i)).
+   + intro i;exact (native_formation _ _ _ _ (H1 i)).
+   + intro i;specialize (H3 i). rewrite project_adm in H3;exact H3.
+Qed.
+Print Assumptions projected_derivation.

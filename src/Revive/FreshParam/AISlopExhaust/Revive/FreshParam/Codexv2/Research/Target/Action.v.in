@@ -1,0 +1,15 @@
+(* An input to a binary admissible relation is selected by a projection,
+   optionally followed by a single-use elimination. *)
+Inductive action := input | eliminate (K:cm).
+Definition projection (left:bool) := if left then 1 else 0.
+Definition choose {X} (left:bool) (x y:X) := if left then x else y.
+Definition run_action (left:bool) a :=
+ let i:=projection left in
+ match a with input=>var_vl i | eliminate K=>VThunk (ren_cm id id (scons i sh2) K) end.
+Definition correct_action Γ B C a : Prop :=
+ match a with
+ | input=>C=B
+ | eliminate K=>TU B :: Γ ⊢Fc K:C /\ probe linear_probes 0 K = true
+ end.
+Definition pull_relation B B' Q i j p q :=
+ lam2 B B' (app2 (lift_vln 2 Q) (run_action i p) (run_action j q)).

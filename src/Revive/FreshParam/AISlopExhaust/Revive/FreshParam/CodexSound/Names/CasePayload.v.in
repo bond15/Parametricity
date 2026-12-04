@@ -1,0 +1,236 @@
+(* A homogeneous key for Booleans can support only payload pairs that
+   agree as Booleans.  The additional assumption in the final implication
+   is explicit.  The archive does not assert that promise. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests.
+Import ListNotations.
+
+Definition key := TCase TBool.
+Definition G := [key].
+Definition any_pair := LLamV TBool (LLamV TBool (PEq TBool VTru VTru)).
+Definition same_key R := app2 (PRCase TBool TBool R) (var_vl 0) (var_vl 0).
+Definition body_type := TArr (TCase (var_vty 0)) (TArr (var_vty 0) TObs).
+Definition inspect := TLamV (Lam (TCase (var_vty 0)) (Lam (var_vty 0)
+  (RecOSum (var_vl 2) (VInj (var_vl 1) (var_vl 0)) (Halt (var_vl 0)) (Halt VFls)))).
+
+Definition result := PEqC TObs (Halt VTru) (Halt VFls).
+Definition administrative m := Force (VThunk m).
+Definition call b := App (administrative (App (administrative (TAppV (administrative inspect) TBool))
+  (var_vl 0))) b.
+
+(* Only the printed beta laws, congruence, and logical equality occur in
+   these reductions. The key in both positions is the same variable. *)
+Ltac beta_step :=
+  lazymatch goal with
+  | |- fderiv _ _ _ (PEqC _ (Force (VThunk _)) _) => apply F_BetaU; tcF
+  | |- fderiv _ _ _ (PEqC _ (App (Lam _ _) _) _) => apply F_BetaLam; tcF
+  | |- fderiv ?g ?d ?h (PEqC _ (TAppV (TLamV ?m) ?a) _) =>
+      let t := eval vm_compute in (inferFC (shiftV g) m) in
+      lazymatch t with Some ?b => eapply (F_BetaTV g d h m b a); tcF end
+  | |- fderiv ?g _ _ (PEqC _ (RecOSum ?s (VInj _ _) _ _) _) =>
+      let t := eval vm_compute in (inferFV g s) in
+      lazymatch t with Some (TCase ?a) => eapply F_BetaOSum with (A:=a); tcF end
+  | |- fderiv ?g _ _ (PEqC _ (App ?f ?v) _) =>
+      let t := eval vm_compute in (inferFV g v) in
+      lazymatch t with Some ?a => eapply F_CongApp with (A:=a); [beta_step|tcF] end
+  | |- fderiv ?g ?d ?h (PEqC _ (TAppV ?f ?a) _) =>
+      let t := eval vm_compute in (inferFC g f) in
+      lazymatch t with Some (TAllV ?b) =>
+        eapply (F_CongTAppV g d h b _ _ a); beta_step end
+  end.
+
+Lemma comp_trans g d H B x y z : g ⨾ d ⨾ H ⊩F PEqC B x y ->
+ g ⨾ d ⨾ H ⊩F PEqC B y z -> g ⊢Fc x:B -> g ⨾ d ⨾ H ⊩F PEqC B x z.
+Proof. intros X Y T; eapply feq_trans; [exact X|exact Y|constructor;exact T]. Qed.
+Lemma call_result H b :
+ G ⨾ [] ⨾ H ⊩F PEqC TObs (call (if b:bool then VTru else VFls))
+                             (Halt (if b then VTru else VFls)).
+Proof.
+ destruct b; unfold call,administrative,inspect.
+ all: repeat (eapply comp_trans; [beta_step|cbn [vsubst1 tsubstV subst_cm subst_vl subst_vty subst_cty]|tcF]).
+ all: apply F_Refl; tcF.
+Qed.
+
+Lemma inspect_self H :
+  G ⨾ [] ⨾ H ⊩F appC (relCF (TAllV body_type) eqEnv) inspect inspect.
+Proof.
+  eapply F_IffE2; [apply F_IdExtC; [reflexivity|tcF|tcF]|ltcF|apply F_Refl; tcF].
+Qed.
+
+Theorem key_at_total H :
+ G ⨾ [] ⨾ H ⊩F same_key any_pair -> G ⨾ [] ⨾ H ⊩F result.
+Proof.
+ intro K. pose proof (inspect_self H) as I.
+ apply (F_NfE _ _ _ _ 24) in I; vm_compute in I.
+ pose proof (F_AllTVE _ _ _ _ TBool I) as T1.
+ pose proof (F_AllTVE _ _ _ _ TBool T1) as T2.
+ pose proof (F_AllLE _ _ _ _ _ any_pair T2 ltac:(ltcF)) as R.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) R ltac:(tcF)) as K1.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) K1 ltac:(tcF)) as K2.
+ apply (F_NfE _ _ _ _ 24) in K2; vm_compute in K2.
+ pose proof (F_ImpE _ _ _ _ _ K2 K) as J.
+ pose proof (F_AllVE _ _ _ _ _ VTru J ltac:(tcF)) as B1.
+ pose proof (F_AllVE _ _ _ _ _ VFls B1 ltac:(tcF)) as B2.
+ apply (F_NfE _ _ _ _ 24) in B2; vm_compute in B2.
+ pose proof (F_ImpE _ _ _ _ _ B2 (F_Refl G [] H TBool VTru ltac:(tcF))) as E.
+ change (G ⨾ [] ⨾ H ⊩F PEqC TObs (call VTru) (call VFls)) in E.
+ eapply feq_trans with (V:=VThunk (call VTru));
+   [apply feq_sym; [tcF|apply (call_result H true)]| |tcF].
+ eapply feq_trans with (V:=VThunk (call VFls));[exact E|apply (call_result H false)|tcF].
+Qed.
+Print Assumptions key_at_total.
+
+Lemma key_at_equality H : G ⨾ [] ⨾ H ⊩F same_key (eqR TBool).
+Proof.
+ change (G ⨾ [] ⨾ H ⊩F app2 (relVF key eqEnv) (var_vl 0) (var_vl 0)).
+ eapply F_IffE2; [apply F_IdExtV; [reflexivity|tcF|tcF]|ltcF|apply F_Refl;tcF].
+Qed.
+
+Definition insensitive :=
+  PAllV key (PImp (same_key (eqR TBool)) (same_key any_pair)).
+Theorem insensitive_implies_ground_equation : [] ⨾ [] ⨾ [] ⊩F insensitive ⇒ result.
+Proof.
+ apply F_ImpI.
+ assert (K : G ⨾ [] ⨾ map lift_vl [insensitive] ⊩F same_key any_pair).
+ { pose proof (F_AllVE G [] (map lift_vl [insensitive]) _ _ (var_vl 0)
+       ltac:(apply F_Hyp; left;reflexivity) ltac:(tcF)) as H.
+   exact (F_ImpE _ _ _ _ _ H (key_at_equality _)). }
+ pose proof (F_XiNew [] [] [insensitive] TBool TObs (Halt VTru) (Halt VFls)
+   ltac:(ltcF) (key_at_total _ K)) as N.
+ eapply feq_trans with (V:=VThunk (New TBool (Halt VTru)));
+ [apply feq_sym;[tcF|exact (F_NewDrop _ _ _ TBool (Halt VTru) _ ltac:(tcF))]| |tcF].
+ eapply feq_trans with (V:=VThunk (New TBool (Halt VFls)));
+ [exact N|exact (F_NewDrop _ _ _ TBool (Halt VFls) _ ltac:(tcF))|tcF].
+Qed.
+
+Theorem physical_observation : ~ctx_equiv FPL [] (Halt VTru) (Halt VFls) TObs.
+Proof.
+ intros [_ [_ C]]. destruct (C _ (CT_Hole FPL [] TObs)) as [B _].
+ assert (X:halts (Halt VTru) VTru) by (exists [];constructor).
+ assert (Y:halts (Halt VFls) VFls) by (exists [];constructor).
+ discriminate (halts_det _ _ _ (proj1 (B VTru) X) Y).
+Qed.
+Print Assumptions insensitive_implies_ground_equation.
+Print Assumptions physical_observation.
+
+(* Uniform payloads. Under the key and observer, Y is bound afresh;
+   neither the code type ∀Y.Case Y→Y→Obs nor the identity extension
+   instance mentions the ambient payload type. *)
+Module Uniform.
+Definition A := var_vty 0.
+Definition R := var_ltm 0.
+Definition observer := TU (TArr A TObs).
+Definition g := [TCase A;observer;A;A].
+Definition d := [Rel A A].
+Definition box := TLamV (Lam (TCase (var_vty 0)) (Lam (var_vty 0)
+  (RecOSum (var_vl 2) (VInj (var_vl 1) (var_vl 0))
+     (App (Force (var_vl 4)) (var_vl 0)) (Halt VFls)))).
+Definition probe v := App (Force (var_vl 1)) v.
+Definition use v := App (administrative (App (administrative (TAppV (administrative box) A))
+   (var_vl 0))) v.
+Definition case_premise := app2 (PRCase A A R) (var_vl 0) (var_vl 0).
+Definition values := app2 R (var_vl 3) (var_vl 2).
+Definition observation := PEqC TObs (probe (var_vl 3)) (probe (var_vl 2)).
+
+Lemma use_returns H i : i=2 \/ i=3 ->
+ g ⨾ d ⨾ H ⊩F PEqC TObs (use (var_vl i)) (probe (var_vl i)).
+Proof.
+ intros [-> | ->]; unfold use,administrative,probe,box.
+ all: repeat (eapply comp_trans; [beta_step|cbn [vsubst1 tsubstV subst_cm subst_vl subst_vty subst_cty]|tcF]).
+ all: apply F_Refl;tcF.
+Qed.
+
+Lemma reader H : g ⨾ d ⨾ H ⊩F case_premise -> g ⨾ d ⨾ H ⊩F values ->
+ g ⨾ d ⨾ H ⊩F observation.
+Proof.
+ intros K V.
+ assert (I:g ⨾ d ⨾ H ⊩F appC (relCF (TAllV body_type) eqEnv) box box).
+ { eapply F_IffE2; [apply F_IdExtC; [reflexivity|tcF|tcF]|ltcF|apply F_Refl;tcF]. }
+ apply (F_NfE _ _ _ _ 24) in I; vm_compute in I.
+ pose proof (F_AllTVE _ _ _ _ A I) as T1.
+ pose proof (F_AllTVE _ _ _ _ A T1) as T2.
+ pose proof (F_AllLE _ _ _ _ _ R T2 ltac:(ltcF)) as Q.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) Q ltac:(tcF)) as K1.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) K1 ltac:(tcF)) as K2.
+ apply (F_NfE _ _ _ _ 24) in K2; vm_compute in K2.
+ pose proof (F_ImpE _ _ _ _ _ K2 K) as J.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 3) J ltac:(tcF)) as B1.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 2) B1 ltac:(tcF)) as B2.
+ apply (F_NfE _ _ _ _ 24) in B2; vm_compute in B2.
+ pose proof (F_ImpE _ _ _ _ _ B2 V) as E.
+ change (g ⨾ d ⨾ H ⊩F PEqC TObs (use (var_vl 3)) (use (var_vl 2))) in E.
+ eapply feq_trans with (V:=VThunk (use (var_vl 3)));
+   [apply feq_sym;[tcF|apply use_returns;auto]| |tcF].
+ eapply feq_trans with (V:=VThunk (use (var_vl 2)));[exact E|apply use_returns;auto|tcF].
+Qed.
+
+Definition readback := PAllTV (PAllL (Rel A A)
+  (PAllV A (PAllV A (PAllV observer (PAllV (TCase A) (case_premise ⇒ values ⇒ observation)))))).
+Theorem payload_observations : [] ⨾ [] ⨾ [] ⊩F readback.
+Proof.
+ apply F_AllTVI,F_AllLI,F_AllVI,F_AllVI,F_AllVI,F_AllVI,F_ImpI,F_ImpI.
+ apply reader;apply F_Hyp;cbn;auto.
+Qed.
+End Uniform.
+Print Assumptions Uniform.payload_observations.
+
+Module Dual.
+Definition A := var_vty 0.
+Definition R := var_ltm 0.
+Definition observer := TU (TArr A TObs).
+Definition g := [TCase A;observer;observer;A].
+Definition d := [Rel A A].
+Definition inner := TArr (TCase (var_vty 0)) (TArr (TU (TArr (var_vty 0) TObs)) TObs).
+Definition decoder := TLamV (Lam (TCase (var_vty 0)) (Lam (TU (TArr (var_vty 0) TObs))
+  (RecOSum (var_vl 1) (VInj (var_vl 2) (var_vl 5))
+     (App (Force (var_vl 1)) (var_vl 0)) (Halt VFls)))).
+Definition test f v := App (Force f) v.
+Definition use f := App (administrative (App (administrative (TAppV (administrative decoder) A))
+   (var_vl 0))) f.
+Definition case_premise := app2 (PRCase A A R) (var_vl 0) (var_vl 0).
+Definition tests_agree := PAllV A (PAllV A (app2 R (var_vl 1) (var_vl 0) ⇒
+    PEqC TObs (test (var_vl 3) (var_vl 1)) (test (var_vl 4) (var_vl 0)))).
+Definition same_payload := PEqC TObs (test (var_vl 1) (var_vl 3)) (test (var_vl 2) (var_vl 3)).
+
+Lemma use_returns H i : i=1 \/ i=2 ->
+ g ⨾ d ⨾ H ⊩F PEqC TObs (use (var_vl i)) (test (var_vl i) (var_vl 3)).
+Proof.
+ intros [-> | ->]; unfold use,administrative,test,decoder.
+ all: repeat (eapply comp_trans; [beta_step|cbn [vsubst1 tsubstV subst_cm subst_vl subst_vty subst_cty]|tcF]).
+ all: apply F_Refl;tcF.
+Qed.
+
+Lemma writer H : g ⨾ d ⨾ H ⊩F case_premise -> g ⨾ d ⨾ H ⊩F tests_agree ->
+ g ⨾ d ⨾ H ⊩F same_payload.
+Proof.
+ intros K F.
+ assert (I:g ⨾ d ⨾ H ⊩F appC (relCF (TAllV inner) eqEnv) decoder decoder).
+ { eapply F_IffE2; [apply F_IdExtC; [reflexivity|tcF|tcF]|ltcF|apply F_Refl;tcF]. }
+ apply (F_NfE _ _ _ _ 24) in I; vm_compute in I.
+ pose proof (F_AllTVE _ _ _ _ A I) as T1.
+ pose proof (F_AllTVE _ _ _ _ A T1) as T2.
+ pose proof (F_AllLE _ _ _ _ _ R T2 ltac:(ltcF)) as Q.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) Q ltac:(tcF)) as K1.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) K1 ltac:(tcF)) as K2.
+ apply (F_NfE _ _ _ _ 24) in K2; vm_compute in K2.
+ pose proof (F_ImpE _ _ _ _ _ K2 K) as J.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 1) J ltac:(tcF)) as B1.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 2) B1 ltac:(tcF)) as B2.
+ apply (F_NfE _ _ _ _ 24) in B2;vm_compute in B2.
+ pose proof (F_ImpE _ _ _ _ _ B2 F) as E.
+ change (g ⨾ d ⨾ H ⊩F PEqC TObs (use (var_vl 1)) (use (var_vl 2))) in E.
+ eapply feq_trans with (V:=VThunk (use (var_vl 1)));
+   [apply feq_sym;[tcF|apply use_returns;auto]| |tcF].
+ eapply feq_trans with (V:=VThunk (use (var_vl 2)));[exact E|apply use_returns;auto|tcF].
+Qed.
+Definition writeback := PAllTV (PAllL (Rel A A)
+  (PAllV A (PAllV observer (PAllV observer (PAllV (TCase A)
+      (case_premise ⇒ tests_agree ⇒ same_payload)))))).
+Theorem diagonal_passes_tests : [] ⨾ [] ⨾ [] ⊩F writeback.
+Proof.
+ apply F_AllTVI,F_AllLI,F_AllVI,F_AllVI,F_AllVI,F_AllVI,F_ImpI,F_ImpI.
+ apply writer;apply F_Hyp;cbn;auto.
+Qed.
+End Dual.
+Print Assumptions Dual.diagonal_passes_tests.

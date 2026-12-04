@@ -1,0 +1,121 @@
+(* A module exports one ordinary closure through a native adapter.  The
+   same code has an object-level equality proof and an operational certificate. *)
+From Stdlib Require Import List Lia PeanoNat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Translate CtxEquiv PLLogic.
+From Revive.FreshParam.Codex.Bridge Require Import Adapters RealizerTest CloseApply Hoist.
+From Revive.FreshParam.Codexv2.Research.Obstructions.Generator Require Literal.
+From Revive.FreshParam.Codexv2.Research.Consequence Require RawImports ModuleBoundary.
+From Revive.FreshParam.Codexv2.Research.Boundary Require Fusion Environments.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Archive Require Certified Equations.
+Import ListNotations.
+Module F := Certified.F.
+Module N := Certified.N.
+
+Definition equality G B m n :=
+ F.fderiv G [] [] (N.PEqC B m n) /\ ctx_equiv FPL G m n B.
+
+Lemma call G B R f m n : FPL ∣ [] ∣ G ⊢c f:TArr (TU B) R -> equality G B m n ->
+ equality G R (App f (VThunk m)) (App f (VThunk n)).
+Proof.
+ intros T [D E];split.
+ - eapply Equations.call;[exact T|exact (proj1 E)|exact D].
+ - eapply (ctx_equiv_cong _ _ _ _ _ (CAppR f (VCThunk CHole)));[exact E|].
+   eapply CT_AppR;[exact T|constructor;constructor].
+Qed.
+
+Definition adapter B := Lam (TU B) (adaptC false true B (Force (var_vl 0))).
+Lemma adapter_typed G B : plC B=true -> FPL ∣ [] ∣ G ⊢c adapter B:TArr (TU B) (trC B).
+Proof. intro T;apply T_Lam;[exact I|]. apply (proj2 adapters_typed B false true);[exact T|].
+ apply T_Force,T_Var;reflexivity. Qed.
+
+Theorem linked_export G K vs B m n :
+ Literal.pureG G -> G ⊢PLc m:B -> G ⊢PLc n:B -> G ⨾ [] ⨾ [] ⊩ PEqC B m n ->
+ RawImports.imports (G++K) K vs ->
+ equality K (trC B) (App (adapter B) (VThunk (RawImports.link_program vs m)))
+                    (App (adapter B) (VThunk (RawImports.link_program vs n))).
+Proof.
+ intros Gt M Nn D I. apply (call K B);[apply adapter_typed;exact (proj2 Literal.type_of_source _ _ _ _ M Gt)|
+ exact (Certified.linked_equation _ _ _ _ _ _ Gt M Nn D I)].
+Qed.
+
+(* Curried module variables are applied from oldest to newest. *)
+Fixpoint apply_variables (G:list vty) (start:nat) f :=
+ match G with []=>f | _::tail=>App (apply_variables tail (S start) f) (var_vl start) end.
+Definition publish := ModuleBoundary.publish.
+
+Lemma fixed_closed f B : FPL ∣ [] ∣ [] ⊢c f:B -> forall r,ren_cm id id r f=f.
+Proof.
+ intros T r;rewrite <-Fusion.apply_term_ren.
+ exact (Environments.env_empty (fun i=>var_vl (r i)) f B T).
+Qed.
+
+Lemma variables_under G f : (forall r,ren_cm id id r f=f) -> forall i,
+ ren_cm id id (Nat.add i) (apply_args (map trV G) f)=apply_variables G i f.
+Proof.
+ intro C;induction G as [|A G IH];intros i;[apply C|].
+ cbn [map apply_args apply_variables atArg ren_cm ren_vl]. f_equal;[|rewrite Nat.add_0_r;reflexivity].
+ rewrite renRen_cm. rewrite <-(IH (S i));apply extRen_cm;intro j;unfold funcomp,id,unscoped.shift;cbn;lia.
+Qed.
+
+Lemma variables_closed G f B : FPL ∣ [] ∣ [] ⊢c f:B ->
+ apply_args (map trV G) f=apply_variables G 0 f.
+Proof.
+ intro T;pose proof (variables_under G f (fixed_closed f B T) 0) as K.
+ change (ren_cm id id id (apply_args (map trV G) f)=apply_variables G 0 f) in K.
+ now rewrite rinstId'_cm in K.
+Qed.
+
+Lemma specialize G : forall K i B f g,
+ (forall j A,nth_error G j=Some A -> nth_error K (i+j)=Some (trV A)) ->
+ equality K (trC (abstract_type G B)) f g ->
+ equality K (trC B) (apply_variables G i f) (apply_variables G i g).
+Proof.
+ induction G as [|A G IH];intros K i B f g L E;[exact E|].
+ cbn [apply_variables]. pose proof (IH K (S i) (TArr A B) f g
+  ltac:(intros j X Q;replace (S i+j) with (i+S j) by lia;apply L;exact Q) E) as [D C].
+ assert (V:FPL ∣ [] ∣ K ⊢v var_vl i:trV A).
+ { apply T_Var;replace i with (i+0) by lia;apply L;reflexivity. }
+ split;[eapply F.F_CongApp;eassumption|].
+ eapply (ctx_equiv_cong _ _ _ _ _ (CAppL CHole (var_vl i)));[exact C|].
+ eapply CT_AppL;[constructor|exact V].
+Qed.
+
+Lemma close_source G : forall B m n, Literal.pureG G ->
+ G ⊢PLc m:B -> G ⊢PLc n:B -> G ⨾ [] ⨾ [] ⊩ PEqC B m n ->
+ [] ⊢PLc abstract G m:abstract_type G B /\ [] ⊢PLc abstract G n:abstract_type G B /\
+ [] ⨾ [] ⨾ [] ⊩ PEqC (abstract_type G B) (abstract G m) (abstract G n).
+Proof.
+ induction G as [|A G IH];intros B m n P M Nn D;[repeat split;assumption|].
+ apply IH;[intros i X Q;apply (P (S i));exact Q|apply T_Lam;[apply (P 0);reflexivity|exact M]|
+ apply T_Lam;[apply (P 0);reflexivity|exact Nn]|].
+ apply D_XiLam;[apply L_Eq;apply T_Thunk;assumption|exact D].
+Qed.
+
+Theorem open_export G B m n :
+ Literal.pureG G -> G ⊢PLc m:B -> G ⊢PLc n:B -> G ⨾ [] ⨾ [] ⊩ PEqC B m n ->
+ equality (map trV G) (trC B) (publish G B m) (publish G B n).
+Proof.
+ intros P M Nn D;destruct (close_source G B m n P M Nn D) as [X [Y E]].
+ unfold publish,ModuleBoundary.publish.
+ rewrite (variables_closed G _ _ (ModuleBoundary.loaded G B m P M)).
+ rewrite (variables_closed G _ _ (ModuleBoundary.loaded G B n P Nn)).
+ apply specialize;[intros j A Q;cbn;rewrite nth_error_map;rewrite Q;reflexivity|].
+ unfold ModuleBoundary.load;apply (call _ (abstract_type G B)).
+ - apply (Hoist.frame_comp FPL [] [] (map trV G)).
+   apply ModuleBoundary.client_typed;[apply Literal.pure_members,P|exact (proj2 Literal.type_of_source _ _ _ _ M P)].
+ - exact (Certified.linked_equation [] (map trV G) [] _ _ _
+    ltac:(intros [|i] A Q;discriminate) X Y E (RawImports.stop _)).
+Qed.
+Theorem paper_export G B m n : Literal.pureG G -> G ⊢PLc m:B -> G ⊢PLc n:B ->
+ G ⨾ [] ⨾ [] ⊩ PEqC B m n ->
+ F.fderiv (map trV G) [] [] (N.PEqC (trC B) (publish G B m) (publish G B n)) /\
+ ctx_equiv FPL (map trV G) (WG G B (trc m)) (WG G B (trc n)) (trC B).
+Proof.
+ intros P M Nn D;destruct (open_export _ _ _ _ P M Nn D) as [S E];split;[exact S|].
+ eapply ctx_equiv_trans;[apply ctx_equiv_sym,ModuleBoundary.paper;assumption|].
+ eapply ctx_equiv_trans;[exact E|apply ModuleBoundary.paper;assumption].
+Qed.
+Print Assumptions paper_export.
+Print Assumptions linked_export.
+Print Assumptions open_export.

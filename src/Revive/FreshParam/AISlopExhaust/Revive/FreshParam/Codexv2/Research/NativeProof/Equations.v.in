@@ -1,0 +1,97 @@
+(* Derived rules in the archived FPL calculus for observing an equality
+   through a native client, and for the administrative reductions of a call. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import CtxEquiv Translate.
+From Revive.FreshParam Require PLRules.
+From Revive.FreshParam.Codex.Bridge Require Import Stacks.
+From Revive.FreshParam Require Import FPLLogic.
+Import ListNotations.
+
+Lemma weaken_value G A v B : G ⊢Fv v:B -> A::G ⊢Fv ren_vl id id unscoped.shift v:B.
+Proof.
+ intro V. pose proof (proj1 (typed_ren FPL) _ _ _ _ V id id unscoped.shift (A::G)) as Q.
+ rewrite rinstId'_vty in Q;apply Q. intro i;cbn;destruct (nth_error G i);
+ cbn;rewrite ?rinstId'_vty;reflexivity.
+Qed.
+
+Lemma transitive G D H A u v w : G ⊢Fv u:A ->
+ G ⨾ D ⨾ H ⊩F PEq A u v -> G ⨾ D ⨾ H ⊩F PEq A v w -> G ⨾ D ⨾ H ⊩F PEq A u w.
+Proof.
+ intros U L R.
+ pose proof (F_Subst _ _ _ _ _ _ (PEq A (ren_vl id id unscoped.shift u) (var_vl 0))
+   ltac:(constructor;[apply weaken_value,U|constructor;reflexivity]) R) as T.
+ unfold instP_vl in T;cbn [subst_ltm subst_vl] in T.
+ rewrite !instId'_vty !PLRules.subst_vl_shift in T. exact (T L).
+Qed.
+
+Lemma symmetric G D H A v w : G ⊢Fv v:A ->
+ G ⨾ D ⨾ H ⊩F PEq A v w -> G ⨾ D ⨾ H ⊩F PEq A w v.
+Proof.
+ intros V E. pose proof (F_Subst _ _ _ _ _ _ (PEq A (var_vl 0) (ren_vl id id unscoped.shift v))
+  ltac:(constructor;[constructor;reflexivity|apply weaken_value,V]) E) as T.
+ unfold instP_vl in T;cbn [subst_ltm subst_vl] in T.
+ rewrite !instId'_vty !PLRules.subst_vl_shift in T. apply T,F_Refl,V.
+Qed.
+
+Lemma value_context G D H A B c v w :
+ A::G ⊢Fv c:B -> G ⊢Fv subst_vl var_vty var_cty (scons v var_vl) c:B ->
+ G ⨾ D ⨾ H ⊩F PEq A v w ->
+ G ⨾ D ⨾ H ⊩F PEq B (subst_vl var_vty var_cty (scons v var_vl) c)
+                        (subst_vl var_vty var_cty (scons w var_vl) c).
+Proof.
+ intros C L E. pose proof (F_Subst _ _ _ _ _ _
+   (PEq B (ren_vl id id unscoped.shift (subst_vl var_vty var_cty (scons v var_vl) c)) c)
+   ltac:(constructor;[apply weaken_value,L|exact C]) E) as T.
+ unfold instP_vl in T;cbn [subst_ltm] in T.
+ rewrite !instId'_vty !PLRules.subst_vl_shift in T. apply T,F_Refl,L.
+Qed.
+
+Lemma call G D H B R f m n : G ⊢Fc f:TArr (TU B) R -> G ⊢Fc m:B ->
+ G ⨾ D ⨾ H ⊩F PEqC B m n ->
+ G ⨾ D ⨾ H ⊩F PEqC R (App f (VThunk m)) (App f (VThunk n)).
+Proof.
+ intros F M E. set (c:=VThunk (App (ren_cm id id unscoped.shift f) (var_vl 0))).
+ assert (plug:forall p, subst_vl var_vty var_cty (scons (VThunk p) var_vl) c
+                        = VThunk (App f (VThunk p))).
+ { intro p;unfold c;cbn [subst_vl subst_cm];rewrite renSubst_cm.
+   f_equal;f_equal;apply idSubst_cm;intros;reflexivity. }
+ unfold PEqC;rewrite -(plug m) -(plug n).
+ eapply value_context;[unfold c;apply T_Thunk; eapply T_App;[|constructor;reflexivity]|
+ rewrite plug;apply T_Thunk;eapply T_App;[exact F|apply T_Thunk,M]|exact E].
+ apply typed_cwk,F.
+Qed.
+
+Lemma step_equation s m t n : step s m t n -> s = [] -> t = [] ->
+ forall G D H B,G ⊢Fc m:B -> G ⨾ D ⨾ H ⊩F PEqC B m n.
+Proof.
+ intro S;induction S;intros L R G D Hs B0 T;subst;try discriminate;
+ inversion T;subst;clear T.
+ - inv_typed;apply F_BetaU;assumption.
+ - inv_typed;eapply F_BetaLam;eassumption.
+ - inv_typed;apply F_BetaTV;assumption.
+ - inv_typed;apply F_BetaTC;assumption.
+ - apply F_BetaTrue;assumption.
+ - apply F_BetaFalse;assumption.
+ - inv_typed;eapply F_BetaProd;eassumption.
+ - apply F_Fix;assumption.
+ - inv_typed;match goal with Q:nth_error [] ?i=Some _ |- _=>destruct i;discriminate end.
+ - inv_typed;match goal with Q:nth_error [] ?i=Some _ |- _=>destruct i;discriminate end.
+ - eapply F_CongApp;[eapply IHS|];eauto.
+ - eapply F_CongTAppV;eapply IHS;eauto.
+ - eapply F_CongTAppC;eapply IHS;eauto.
+ - inv_typed;eapply F_ErrApp;eassumption.
+ - inv_typed;apply F_ErrAppV;assumption.
+ - inv_typed;apply F_ErrAppC;assumption.
+Qed.
+
+Lemma evaluation m n : pure_steps m n -> forall G D H B,
+ G ⊢Fc m:B -> G ⨾ D ⨾ H ⊩F PEqC B m n.
+Proof.
+ induction 1;intros G D Hs B T.
+ - apply F_Refl,T_Thunk,T.
+ - eapply transitive;[apply T_Thunk,T|eapply step_equation;[apply (H [])|reflexivity|reflexivity|exact T]|].
+   apply IHpure_steps;exact (preservation _ _ _ _ _ (H []) _ _ T).
+Qed.
+Print Assumptions call.
+Print Assumptions evaluation.

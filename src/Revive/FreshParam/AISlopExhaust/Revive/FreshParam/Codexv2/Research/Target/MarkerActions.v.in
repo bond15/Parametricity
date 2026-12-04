@@ -1,0 +1,101 @@
+(* Stability of the strict-stack guard. The inserted type certificate is independent of the stack subject. Translating a computation type application therefore extends the stack by one well-typed argument. *)
+From Stdlib Require Import List Lia Bool PeanoNat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain CodeModel MarkerSub MarkerTyping MarkerLifts Probe.
+Import ListNotations.
+Definition free := nat -> bool.
+Definition under (r:free) := scons false r.
+Fixpoint used r v := match v with
+| var_vl i=>r i | VPair u v | VInj u v=>used r u || used r v | VThunk m=>usedc r m | _=>false end
+with usedc r m := match m with
+| Force v | Halt v=>used r v | App m v=>usedc r m || used r v
+| Lam _ m | Fix _ m | New _ m=>usedc (under r) m | TLamV m | TLamC m | TAppV m _ | TAppC m _=>usedc r m
+| RecB v m n=>used r v || usedc r m || usedc r n | RecProd v m=>used r v || usedc (under(under r)) m
+| RecOSum s v p q => used r s || used r v || usedc (under r) p || usedc r q | Err=>false end.
+Definition eqf (p q:free) := forall i,p i=q i.
+Lemma under_eq p q : eqf p q -> eqf (under p)(under q).
+Proof. intros E [|i];[reflexivity|apply E]. Qed.
+Lemma usage_ext : (forall v p q,eqf p q -> used p v=used q v) /\ (forall m p q,eqf p q -> usedc p m=usedc q m).
+Proof. apply vl_cm_ind;intros;cbn;try reflexivity;repeat first [solve [auto using under_eq]|progress f_equal]. Qed.
+Lemma under_nat i : eqf (under (Nat.eqb i)) (Nat.eqb (S i)).
+Proof. intros [|k];reflexivity. Qed.
+Lemma uses_mention : (forall v i p, eqf p (Nat.eqb i) -> used p v=mentions i v) /\
+ (forall m i p,eqf p (Nat.eqb i) -> usedc p m=mentions_in i m).
+Proof. assert (B:forall p i,eqf p (Nat.eqb i)->eqf (under p) (Nat.eqb (S i))) by (intros p i H [|k];[reflexivity|apply H]).
+ apply vl_cm_ind;intros;cbn;try reflexivity;repeat first [solve [eauto]|progress f_equal]. Qed.
+Definition mapped_occ (f:nat->nat) (p q:free) := forall i,p(f i)=q i.
+Lemma mapped_under f p q : mapped_occ f p q -> mapped_occ (up_ren f) (under p)(under q).
+Proof. intros E [|i];[reflexivity|apply E]. Qed.
+Lemma used_ren : (forall v a b f p q,mapped_occ f p q -> used p (ren_vl a b f v)=used q v) /\
+ (forall m a b f p q,mapped_occ f p q -> usedc p (ren_cm a b f m)=usedc q m).
+Proof. apply vl_cm_ind;intros;cbn;ur;try reflexivity;repeat first [solve [eauto using mapped_under]|progress f_equal]. Qed.
+Lemma used_none : (forall v p, (forall i,p i=false) -> used p v=false) /\
+ (forall m p,(forall i,p i=false)->usedc p m=false).
+Proof. assert (B:forall p, (forall i,p i=false) -> forall i,under p i=false) by (intros p E [|i];[reflexivity|apply E]).
+ apply vl_cm_ind;intros;cbn;repeat rewrite orb_false_iff;repeat split;eauto. Qed.
+Definition independent e (i j:nat) :=
+ (forall k,k<>i -> used (Nat.eqb j) (values e k)=false) /\ (forall k,used (Nat.eqb j) (bits e k)=false).
+Ltac shift_miss := eapply Logic.eq_trans;[eapply (proj1 used_ren) with (q:=fun _=>false);intro;reflexivity|apply (proj1 used_none);reflexivity].
+Lemma independent_new e : independent (bindv e) 0 0.
+Proof. split;[intros [|k] K;[contradiction|]|intro k];cbn [bindv bits values up_vl_vl scons funcomp];shift_miss. Qed.
+Ltac shift_preserves H K := first [eapply Logic.eq_trans;[eapply (proj1 used_ren) with (q:=Nat.eqb _);intro;reflexivity|apply H;lia]|
+ eapply Logic.eq_trans;[eapply (proj1 used_ren) with (q:=Nat.eqb _);intro;reflexivity|apply K]].
+Lemma independent_v e i j : independent e i j -> independent(bindv e)(S i)(S j).
+Proof. intros [H K];split;[intros [|k] N|intro k];cbn [bindv bits values up_vl_vl scons funcomp];try reflexivity;shift_preserves H K. Qed.
+Lemma independent_lV e i j : independent e i j -> independent(bindV e) i j.
+Proof. intros [H K];split;[intros k N|intro k];cbn [bindV bits values up_vty_vl funcomp];shift_preserves H K. Qed.
+Lemma independent_lC e i j : independent e i j -> independent(bindC e) i (S j).
+Proof. intros [H K];split;[intros k N|intros [|k]];cbn [bindC bits values scons];try reflexivity;shift_preserves H K. Qed.
+Lemma flag_independent e i j B (I:independent e i j) : used (Nat.eqb j)(flag e B)=false.
+Proof. destruct B;cbn;try reflexivity;apply (proj2 I). Qed.
+Lemma free_arg : (forall x i j e, mentions i x=false -> independent e i j -> used (Nat.eqb j)(val e x)=false) /\
+ (forall m i j e, mentions_in i m=false -> independent e i j -> usedc (Nat.eqb j)(prog e m)=false).
+Proof.
+ assert (BV: forall x e j, used (Nat.eqb (S j)) (val e x)=false -> used (under (Nat.eqb j))(val e x)=false).
+ { intros;rewrite ((proj1 usage_ext) _ _ _ (under_nat j));assumption. }
+ assert (BC: forall m e j, usedc (Nat.eqb (S j)) (prog e m)=false -> usedc (under (Nat.eqb j))(prog e m)=false).
+ { intros;rewrite ((proj2 usage_ext) _ _ _ (under_nat j));assumption. }
+ assert (B2: forall m e j, usedc (Nat.eqb (S(S j))) (prog e m)=false -> usedc (under(under (Nat.eqb j)))(prog e m)=false).
+ { intros;rewrite ((proj2 usage_ext) _ _ _ (under_eq _ _ (under_nat j)));auto. }
+ apply vl_cm_ind;intros;cbn [mentions mentions_in val prog used usedc] in *;
+ repeat match goal with H: (_ || _)%bool=false |- _ => apply orb_false_iff in H as [? ?] end;
+ repeat rewrite orb_false_iff;repeat split;try reflexivity.
+ all:try match goal with |- usedc (under(under _)) _ =false => apply B2 | |- usedc (under _) _ =false=> apply BC end.
+ all:try solve [eapply flag_independent;eassumption].
+ all:try solve [match goal with H:forall i j e, _ -> _ -> _ |- _ => eapply H;[eassumption|eauto 3 using independent_v,independent_lV,independent_lC] end].
+ all:try solve [match goal with H:independent _ _ _, E: Nat.eqb _ _=false |- _=>apply (proj1 H);apply Nat.eqb_neq in E;lia end].
+Qed.
+Lemma to_mentions v j : used (Nat.eqb j) v=false -> mentions j v=false.
+Proof. rewrite ((proj1 uses_mention) v j (Nat.eqb j) (fun _=>eq_refl));trivial. Qed.
+Lemma preserves_probe m : forall e i j, independent e i j -> values e i=var_vl j -> probe true i m=true -> probe true j (prog e m)=true.
+Proof.
+ induction m;intros e i j I X P;cbn [probe] in P;try discriminate.
+ - destruct v;try discriminate. apply Nat.eqb_eq in P as <-. cbn [prog val]. rewrite X;apply Nat.eqb_refl.
+ - apply andb_true_iff in P as [P A]. cbn in A. apply negb_true_iff in A.
+   cbn [prog probe];apply andb_true_iff;split;[eauto|]. cbn;apply negb_true_iff,to_mentions. eapply (proj1 free_arg);eauto.
+ - cbn [prog probe];eauto.
+ - cbn [prog probe];apply andb_true_iff;split;[eauto|]. cbn;apply negb_true_iff,to_mentions. eapply flag_independent;exact I.
+ - destruct m;try discriminate. destruct m;try discriminate. destruct m;try discriminate.
+   repeat match type of P with context [match ?V with var_vl _ => _ | _ => _ end] => destruct V;try discriminate end.
+   match type of P with context [same_type ?A ?B] => destruct (same_type A B) as [<-|];try discriminate end.
+   apply andb_true_iff in P as [A B];apply Nat.eqb_eq in A as ->;apply Nat.eqb_eq in B as ->.
+   cbn [prog val bindv values up_vl_vl scons];unfold funcomp;rewrite X;cbn [ren_vl probe].
+   match goal with |- context [same_type ?A ?B] => destruct (same_type A B) as [E|N];[|exfalso;apply N;reflexivity] end.
+   rewrite !Nat.eqb_refl;reflexivity.
+Qed.
+Definition marked_action e a := match a with input=>input| eliminate K=>eliminate (prog(bindv e)K) end.
+Lemma mark_action Γ Δ e G D B C a (W: well e Γ Δ G D) : correct_action Γ B C a -> correct_action G (annC e B)(annC e C)(marked_action e a).
+Proof. destruct a;cbn [correct_action marked_action].
+ - intro E;now rewrite E.
+ - intros [M P];split;[exact (typed_c _ _ _ _ _ _ _ (well_v _ _ _ _ _ (TU B) W) M)|].
+   eapply preserves_probe;[apply independent_new|reflexivity|exact P].
+Qed.
+Lemma choice_select e i : selects (bindv(bindv e)) (ren_env (bindv e) id id (scons (projection i) sh2) id)
+ id id (scons (projection i) sh2) id.
+Proof. destruct i;permutation. Qed.
+Lemma marked_run e i p : val (bindv(bindv e)) (run_action i p)=run_action i (marked_action e p).
+Proof. destruct p;[destruct i;reflexivity|]. unfold run_action,marked_action;cbn [val].
+ rewrite ((proj2 sel_prog) _ _ _ _ _ _ _ (choice_select e i)),cov_renc;reflexivity. Qed.
+Lemma marked_pull e B C Q i j p q : formula e (pull_relation B C Q i j p q)=
+ pull_relation (annC e B) (annC e C) (formula e Q) i j (marked_action e p)(marked_action e q).
+Proof. unfold pull_relation,lam2,app2;cbn [formula];rewrite f2,!marked_run;reflexivity. Qed.

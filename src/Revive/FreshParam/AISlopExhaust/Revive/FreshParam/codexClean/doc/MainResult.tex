@@ -1,0 +1,1740 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathpartir}
+\usepackage{stmaryrd}
+\setlength{\emergencystretch}{3em}
+
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{theorem}[lemma]{Theorem}
+\newtheorem{corollary}[lemma]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[lemma]{Definition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+% ---------- notation ----------
+\newcommand{\coq}[1]{\texttt{\small #1}}
+\newcommand{\cX}{\underline{X}}
+\newcommand{\cY}{\underline{Y}}
+\newcommand{\cB}{\underline{B}}
+\newcommand{\cC}{\underline{C}}
+\newcommand{\Bool}{\mathbb{B}}
+\newcommand{\Obs}{\mathsf{Obs}}
+\newcommand{\U}{\mathsf{U}}
+\newcommand{\F}{\mathsf{F}}
+\newcommand{\kw}[1]{\mathsf{#1}}
+\newcommand{\tru}{\kw{true}}
+\newcommand{\fls}{\kw{false}}
+\newcommand{\thunk}{\kw{thunk}}
+\newcommand{\force}{\kw{force}}
+\newcommand{\halt}{\kw{halt}}
+\newcommand{\err}{\mho}
+\newcommand{\fix}{\kw{fix}}
+\newcommand{\ret}{\kw{ret}}
+\newcommand{\recB}[3]{\kw{rec}_{\Bool}\,#1\,\{#2;\,#3\}}
+\newcommand{\recP}[4]{\kw{rec}_{\times}\,#1\,\{(#2,#3).\,#4\}}
+\newcommand{\Lam}{\Lambda}
+\newcommand{\vty}{\ \kw{val}}
+\newcommand{\cty}{\ \kw{comp}}
+\newcommand{\vd}{\vdash_{\kw v}}
+\newcommand{\cd}{\vdash_{\kw c}}
+\newcommand{\kd}{\vdash_{\kw k}}
+\newcommand{\step}{\mapsto}
+\newcommand{\steps}{\mapsto^{*}}
+\newcommand{\plug}[2]{#1[#2]}
+\newcommand{\obs}[3]{#1 \models #2 \Downarrow #3}
+\newcommand{\ctxeq}{\cong}
+\newcommand{\ciueq}{\approx}
+\newcommand{\Prop}{\mathsf{Prop}}
+\newcommand{\Rel}{\mathsf{Rel}}
+\newcommand{\CRel}{\mathsf{CRel}}
+\newcommand{\Adm}{\mathsf{Adm}}
+\newcommand{\ltype}{\ \kw{ltype}}
+\newcommand{\ld}{\vdash_{\ell}}
+\newcommand{\pd}{\Vdash}
+\newcommand{\relV}[2]{\mathsf{relV}(#1)\,#2}
+\newcommand{\relC}[2]{\mathsf{relC}(#1)\,#2}
+\newcommand{\eqR}{\mathsf{eq}}
+\newcommand{\sem}[1]{\llbracket #1 \rrbracket}
+\newcommand{\Val}{\mathrm{Val}}
+\newcommand{\Comp}{\mathrm{Comp}}
+\newcommand{\Test}{\mathrm{Test}}
+\newcommand{\VR}{\mathcal{V}}
+\newcommand{\CR}{\mathcal{C}}
+\newcommand{\GR}{\mathcal{G}}
+\newcommand{\TT}{{\top\top}}
+\newcommand{\Case}{\mathsf{Case}}
+\newcommand{\OSum}{\mathsf{OSum}}
+\newcommand{\new}{\kw{new}}
+\newcommand{\inj}{\kw{inj}}
+\newcommand{\recO}[4]{\kw{rec}_{\OSum}\,#1,#2\,\{#3;\,#4\}}
+\newcommand{\cfg}[2]{\langle #1 \mid #2 \rangle}
+\newcommand{\PL}{\mathrm{PL}}
+\newcommand{\FPL}{\mathrm{FPL}}
+\newcommand{\tr}[1]{\llparenthesis #1 \rrparenthesis}
+\newcommand{\W}{\mathcal{W}}
+\newcommand{\Obl}{\mathsf{Obl}}
+\newcommand{\er}[1]{\lfloor #1 \rfloor}
+\newcommand{\ustep}{\rightsquigarrow}
+\newcommand{\usteps}{\rightsquigarrow^{*}}
+\newcommand{\E}{\mathcal{E}}
+\newcommand{\WP}{\mathrm{WP}}
+
+\title{codexClean: the Main Result and What Its Proof Uses}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent Source: \coq{src/Revive/FreshParam/codexClean} in
+\coq{CoqIris/Parametricity} (\coq{bond15/Parametricity}, branch \coq{main}), together with the
+top-level files of \coq{src/Revive/FreshParam} it imports. This document contains only
+what the proof of the main theorem (\S0) uses.
+
+% ==========================================================================
+\section*{0\quad The Theorem and the Proof Map}
+\addcontentsline{toc}{section}{0 The Theorem and the Proof Map}
+
+\begin{theorem}[\coq{Main.wrapped}, \coq{Main.literal}]
+Let $\Gamma$ be a context of PL types, $\cB$ a PL type, and $\Gamma \vdash_\PL M, N : \cB$.
+If the PL logic derives $\Gamma;\cdot;\cdot \pd M =_{\cB} N$, then
+\begin{enumerate}
+\item (wrapped) $\tr{\Gamma} \vdash_\FPL \W_{\Gamma \vdash \cB}(\tr{M}) \ctxeq \W_{\Gamma \vdash \cB}(\tr{N}) : \tr{\cB}$;
+\item (literal) $\Gamma \vdash_\FPL M \ctxeq N : \cB$, with $M$, $N$ read as FPL terms.
+\end{enumerate}
+\end{theorem}
+
+\noindent\emph{Soundness} (\S9). The derivation gives $\Gamma;\cdot;\cdot \models M =_{\cB} N$ in
+the script-replay model (\S7--9, \S11), i.e.\ $\er{M}$ and $\er{N}$ are related realizers.
+
+\noindent\emph{Wrapped} (\S14). Fix a closing FPL context $C$ at the translated interface.
+\[
+C[\W(\tr M)] \Downarrow o
+\iff \mathcal{O}(C, \er{M}, o)
+\iff \mathcal{O}(C, \er{N}, o)
+\iff C[\W(\tr N)] \Downarrow o
+\]
+where $\mathcal{O}(C, p, o)$ is an \emph{observer} predicate on realizers.
+\begin{enumerate}
+\item \emph{Moving the wrapper} (\S10). $C$ gives one FPL context $K$ at the original
+  interface $\Gamma \vdash \cB$ with $K[P] \simeq C[\W(\tr P)]$ for every PL-typed $P$.
+\item \emph{Interpreting $K$} (\S11--12). $K$ is interpreted, by structural recursion, as a
+  realizer context in the replay model. $\mathcal{O}(C, p, o)$ holds when some certified
+  script makes the interpreted $K$, applied to $p$, observe $o$.
+\item \emph{Observer adequacy} (\S13--14). $C[\W(\tr P)] \Downarrow o \iff \mathcal{O}(C, \er{P}, o)$,
+  from the ground characterization: a native observation has a certified script that
+  realizes it, and an accepting certified script reflects to a native observation.
+\item \emph{Observer extensionality} (\S14). Related realizers give the same observer.
+\end{enumerate}
+
+\noindent\emph{Literal} (\S10). An FPL context $\mathrm{re}$ undoes the wrapper, and
+$\mathrm{re}(\W(\tr{M})) \ctxeq M$ for PL terms: the round trip only adds allocations of
+names nobody inspects. Hence $M \ctxeq \mathrm{re}(\W(\tr M)) \ctxeq \mathrm{re}(\W(\tr N)) \ctxeq N$.
+
+\tableofcontents
+
+% ==========================================================================
+\section{Object Languages}
+
+$L_\PL$ and $L_\FPL$ share one syntax: polymorphic call-by-push-value with Booleans,
+products, an observation type, error and recursion; $L_\FPL$ adds case types, an open sum,
+and allocation of fresh cases. Source: \coq{FP.sig}, \coq{Syntax.v}, \coq{Typing.v},
+\coq{OpSem.v}, \coq{Derived.v}, \coq{Safety.v}, \coq{CtxEquiv.v}.
+
+\subsection{Types}
+
+\[
+\begin{array}{lrcl}
+\text{Value types} & A & ::= & X \mid \Bool \mid A \times A \mid \U \cB \mid \Case\,A \mid \OSum \\
+\text{Computation types} & \cB & ::= & \cX \mid \Obs \mid A \to \cB \mid \forall X.\,\cB \mid \forall \cX.\,\cB \\
+\text{Term contexts} & \Gamma & ::= & \cdot \mid \Gamma, x{:}A \\
+\text{Name contexts} & \Sigma & ::= & \cdot \mid \Sigma, A
+\end{array}
+\]
+A type is a \emph{PL type} if it mentions neither $\Case$ nor $\OSum$ (\coq{plV}, \coq{plC}).
+$\Sigma$ lists the types of the case names allocated so far: name $\sigma_n$ has type
+$\Case(\Sigma_n)$.
+
+\subsection{Terms}
+
+\[
+\begin{array}{lrcl}
+\text{Values} & V, W, s & ::= & x \mid \tru \mid \fls \mid (V, W) \mid \thunk\, M
+  \mid \inj_s V \mid \sigma_n \\
+\text{Computations} & M, N & ::= & \force\, V \mid \lambda x{:}A.\, M \mid M\, V
+  \mid \Lam X.\, M \mid M[A] \mid \Lam \cX.\, M \mid M[\cB] \\
+&&& \mid \recB{V}{M}{N} \mid \recP{V}{x}{y}{M}
+  \mid \halt\, V \mid \err \mid \fix\, x{:}\U\cB.\, M \\
+&&& \mid \new_A\,\sigma.\,M \mid \recO{s}{V}{x.\,M}{N}
+\end{array}
+\]
+Case names $\sigma_n$ are runtime constants, not variables. Syntax is generated by
+Autosubst~2 (\coq{gen/\allowbreak{}FP\_syntax.v}).
+
+\subsection{Typing}
+
+Judgments $L \mid \Sigma \mid \Gamma \vd V : A$ and $L \mid \Sigma \mid \Gamma \cd M : \cB$
+for $L \in \{\PL, \FPL\}$ (\coq{vtyped}, \coq{ctyped}). Write $\mathrm{ok}_L(A)$ for
+``$A$ is a PL type'' when $L = \PL$, and true when $L = \FPL$ (\coq{okV}, \coq{okC}).
+Type variables are implicit; under a type binder $\Sigma$ and $\Gamma$ are shifted.
+
+\begin{mathpar}
+\inferrule{x{:}A \in \Gamma}{L \mid \Sigma \mid \Gamma \vd x : A}
+\and
+\inferrule{ }{L \mid \Sigma \mid \Gamma \vd \tru, \fls : \Bool}
+\and
+\inferrule{L \mid \Sigma \mid \Gamma \vd V : A_1 \\ L \mid \Sigma \mid \Gamma \vd W : A_2}
+          {L \mid \Sigma \mid \Gamma \vd (V,W) : A_1 \times A_2}
+\and
+\inferrule{L \mid \Sigma \mid \Gamma \cd M : \cB}{L \mid \Sigma \mid \Gamma \vd \thunk\, M : \U\cB}
+\\
+\inferrule{L \mid \Sigma \mid \Gamma \vd V : \U\cB}{L \mid \Sigma \mid \Gamma \cd \force\, V : \cB}
+\and
+\inferrule{\mathrm{ok}_L(A) \\ L \mid \Sigma \mid \Gamma, x{:}A \cd M : \cB}
+          {L \mid \Sigma \mid \Gamma \cd \lambda x{:}A.\, M : A \to \cB}
+\and
+\inferrule{L \mid \Sigma \mid \Gamma \cd M : A \to \cB \\ L \mid \Sigma \mid \Gamma \vd V : A}
+          {L \mid \Sigma \mid \Gamma \cd M\, V : \cB}
+\\
+\inferrule{L \mid \Sigma \mid \Gamma \cd M : \cB \ \ (\text{under } X)}
+          {L \mid \Sigma \mid \Gamma \cd \Lam X.\, M : \forall X.\, \cB}
+\and
+\inferrule{\mathrm{ok}_L(A) \\ L \mid \Sigma \mid \Gamma \cd M : \forall X.\, \cB}
+          {L \mid \Sigma \mid \Gamma \cd M[A] : \cB[A/X]}
+\\
+\inferrule{L \mid \Sigma \mid \Gamma \cd M : \cB \ \ (\text{under } \cX)}
+          {L \mid \Sigma \mid \Gamma \cd \Lam \cX.\, M : \forall \cX.\, \cB}
+\and
+\inferrule{\mathrm{ok}_L(\cB') \\ L \mid \Sigma \mid \Gamma \cd M : \forall \cX.\, \cB}
+          {L \mid \Sigma \mid \Gamma \cd M[\cB'] : \cB[\cB'/\cX]}
+\\
+\inferrule{L \mid \Sigma \mid \Gamma \vd V : \Bool \\ L \mid \Sigma \mid \Gamma \cd M, N : \cB}
+          {L \mid \Sigma \mid \Gamma \cd \recB{V}{M}{N} : \cB}
+\and
+\inferrule{L \mid \Sigma \mid \Gamma \vd V : A_1 \times A_2 \\ L \mid \Sigma \mid \Gamma, x{:}A_1, y{:}A_2 \cd M : \cB}
+          {L \mid \Sigma \mid \Gamma \cd \recP{V}{x}{y}{M} : \cB}
+\\
+\inferrule{L \mid \Sigma \mid \Gamma \vd V : \Bool}{L \mid \Sigma \mid \Gamma \cd \halt\, V : \Obs}
+\and
+\inferrule{\mathrm{ok}_L(\cB)}{L \mid \Sigma \mid \Gamma \cd \err : \cB}
+\and
+\inferrule{\mathrm{ok}_L(\cB) \\ L \mid \Sigma \mid \Gamma, x{:}\U\cB \cd M : \cB}
+          {L \mid \Sigma \mid \Gamma \cd \fix\, x{:}\U\cB.\, M : \cB}
+\end{mathpar}
+FPL only ($L = \FPL$):
+\begin{mathpar}
+\inferrule{\Sigma_n = A}{\FPL \mid \Sigma \mid \Gamma \vd \sigma_n : \Case\,A}
+\and
+\inferrule{\FPL \mid \Sigma \mid \Gamma \vd s : \Case\,A \\ \FPL \mid \Sigma \mid \Gamma \vd V : A}
+          {\FPL \mid \Sigma \mid \Gamma \vd \inj_s V : \OSum}
+\\
+\inferrule{\FPL \mid \Sigma \mid \Gamma, \sigma{:}\Case\,A \cd M : \cB}
+          {\FPL \mid \Sigma \mid \Gamma \cd \new_A\,\sigma.\,M : \cB}
+\and
+\inferrule{\FPL \mid \Sigma \mid \Gamma \vd s : \Case\,A \\ \FPL \mid \Sigma \mid \Gamma \vd V : \OSum \\\\
+           \FPL \mid \Sigma \mid \Gamma, x{:}A \cd M : \cB \\ \FPL \mid \Sigma \mid \Gamma \cd N : \cB}
+          {\FPL \mid \Sigma \mid \Gamma \cd \recO{s}{V}{x.\,M}{N} : \cB}
+\end{mathpar}
+Notation: $\Gamma \vdash_{\PL} M : \cB$ is $\PL \mid \cdot \mid \Gamma \cd M : \cB$, and
+$\Sigma \mid \Gamma \vdash_{\FPL} M : \cB$ is $\FPL \mid \Sigma \mid \Gamma \cd M : \cB$.
+
+\begin{lemma}[\coq{typed\_ren}, \coq{typed\_subst}, \coq{typed\_store}]
+Typing is preserved by renaming, by substitution of PL types (at $L = \PL$) or any
+types (at $L = \FPL$) together with well-typed values, and by extending $\Sigma$.
+\end{lemma}
+
+\subsection{Derived forms}
+
+\begin{definition}[\coq{FTy}, \coq{ret}, \coq{bind}, \coq{letv}, \coq{ite}, \coq{newF}]
+\begin{gather*}
+\F A := \forall \cY.\, \U(A \to \cY) \to \cY
+\qquad
+\ret\, V := \Lam \cY.\, \lambda k.\, (\force\, k)\, V
+\\
+x \leftarrow M;\, N := M[\cB]\,(\thunk\,(\lambda x{:}A.\, N))
+\\
+\kw{let}\ x = V;\ M := (\lambda x{:}A.\, M)\, V
+\qquad
+\kw{if}\ V\ \kw{then}\ M\ \kw{else}\ N := \recB{V}{M}{N}
+\\
+\new_A := \Lam \cY.\, \lambda k.\, \new_A\,\sigma.\,(\force\, k)\,\sigma
+\end{gather*}
+Here $\new_A : \F(\Case\,A)$.
+\end{definition}
+
+\begin{lemma}[\coq{T\_Ret}, \coq{T\_Bind}, \coq{T\_Let}, \coq{T\_If}, \coq{T\_NewF}]
+The derived forms have the expected types; $\new_A$ is FPL only.
+\end{lemma}
+
+\subsection{Operational semantics}
+
+Configurations $\cfg{\Sigma}{M}$; $\new$ allocates the name $\sigma_{|\Sigma|}$
+(\coq{step}).
+\begin{mathpar}
+\cfg{\Sigma}{\force\,(\thunk\, M)} \step \cfg{\Sigma}{M}
+\and
+\cfg{\Sigma}{(\lambda x{:}A.\, M)\, V} \step \cfg{\Sigma}{M[V/x]}
+\\
+\cfg{\Sigma}{(\Lam X.\, M)[A]} \step \cfg{\Sigma}{M[A/X]}
+\and
+\cfg{\Sigma}{(\Lam \cX.\, M)[\cB]} \step \cfg{\Sigma}{M[\cB/\cX]}
+\\
+\cfg{\Sigma}{\recB{\tru}{M}{N}} \step \cfg{\Sigma}{M}
+\and
+\cfg{\Sigma}{\recB{\fls}{M}{N}} \step \cfg{\Sigma}{N}
+\and
+\cfg{\Sigma}{\recP{(V,W)}{x}{y}{M}} \step \cfg{\Sigma}{M[V/x, W/y]}
+\\
+\cfg{\Sigma}{\fix\, x{:}\U\cB.\, M} \step \cfg{\Sigma}{M[\thunk\,(\fix\, x{:}\U\cB.\, M)/x]}
+\and
+\cfg{\Sigma}{\new_A\,\sigma.\,M} \step \cfg{\Sigma, A}{M[\sigma_{|\Sigma|}/\sigma]}
+\\
+\cfg{\Sigma}{\recO{\sigma_n}{\inj_{\sigma_n} V}{x.\,M}{N}} \step \cfg{\Sigma}{M[V/x]}
+\and
+\inferrule{n \neq m}{\cfg{\Sigma}{\recO{\sigma_n}{\inj_{\sigma_m} V}{x.\,M}{N}} \step \cfg{\Sigma}{N}}
+\\
+\inferrule{\cfg{\Sigma}{M} \step \cfg{\Sigma'}{M'}}{\cfg{\Sigma}{F[M]} \step \cfg{\Sigma'}{F[M']}}
+\and
+\cfg{\Sigma}{F[\err]} \step \cfg{\Sigma}{\err}
+\end{mathpar}
+where $F$ ranges over the frames $[\cdot]\,V$, $[\cdot][A]$, $[\cdot][\cB]$.
+$\steps$ is the reflexive--transitive closure.
+
+\begin{definition}[Outcomes, \coq{halts}, \coq{errs}, \coq{diverges}]
+For a closed program $P$, started with nothing allocated:
+\begin{align*}
+P \Downarrow b &:\iff \exists \Sigma.\ \cfg{\cdot}{P} \steps \cfg{\Sigma}{\halt\, b} \\
+P \Downarrow \err &:\iff \exists \Sigma.\ \cfg{\cdot}{P} \steps \cfg{\Sigma}{\err} \\
+P \Uparrow &:\iff \forall \Sigma\, M'.\ \cfg{\cdot}{P} \steps \cfg{\Sigma}{M'} \Rightarrow
+  \exists \Sigma''\, M''.\ \cfg{\Sigma}{M'} \step \cfg{\Sigma''}{M''}
+\end{align*}
+\end{definition}
+
+\subsection{Type safety}
+
+\begin{lemma}[\coq{step\_store}, \coq{step\_det}]
+A step only extends $\Sigma$, and the step relation is deterministic.
+\end{lemma}
+
+\begin{theorem}[\coq{preservation}, \coq{progress}]
+If $\cfg{\Sigma}{M} \step \cfg{\Sigma'}{M'}$ and $L \mid \Sigma \mid \Gamma \cd M : \cB$, then
+$L \mid \Sigma' \mid \Gamma \cd M' : \cB$. If $L \mid \Sigma \mid \cdot \cd M : \cB$, then $M$ is
+terminal ($\lambda$, $\Lam X$, $\Lam \cX$, $\halt$, $\err$) or steps.
+\end{theorem}
+
+\begin{theorem}[\coq{diverges\_iff}]
+If $L \mid \cdot \mid \cdot \cd P : \Obs$, then $P \Uparrow$ iff $P$ neither halts nor raises $\err$.
+\end{theorem}
+
+\subsection{Contextual equivalence}
+
+Contexts $C$ have one computation hole, possibly under binders, and include the FPL
+formers $\new$, $\inj$, $\kw{rec}_{\OSum}$ (\coq{cctx}, \coq{vctx}, \coq{cplug}). Context
+typing $L \mid \Gamma \vdash \cB \leadsto C : \Gamma' \vdash \cB'$ (\coq{cctx\_typed}) uses
+$\Sigma = \cdot$: contexts contain no case names, but may allocate.
+
+\begin{definition}[\coq{same\_outcome}, \coq{ctx\_equiv}, \coq{ctx\_equiv\_v}]
+\begin{gather*}
+P \simeq Q :\iff (\forall b.\ P \Downarrow b \iff Q \Downarrow b) \wedge (P \Downarrow \err \iff Q \Downarrow \err)
+\\
+\Gamma \vdash_L M \ctxeq N : \cB :\iff
+L \mid \cdot \mid \Gamma \cd M, N : \cB \wedge
+\forall C : (\Gamma \vdash \cB) \leadsto (\cdot \vdash \Obs).\ C[M] \simeq C[N]
+\\
+\Gamma \vdash_L V \ctxeq W : A :\iff \Gamma \vdash_L \ret\, V \ctxeq \ret\, W : \F A
+\end{gather*}
+\end{definition}
+
+\begin{lemma}[\coq{ctx\_equiv\_refl}, \coq{\_sym}, \coq{\_trans}, \coq{ctx\_equiv\_cong}, \coq{ctx\_equiv\_diverges}]
+$\ctxeq$ is an equivalence on well-typed terms and a congruence for typed contexts.
+Contextually equivalent terms also agree on divergence in every program context.
+\end{lemma}
+
+\subsection{Observations and renaming of names}
+
+Source: \coq{OblTests.v} (determinism only) and
+\coq{codexClean/\allowbreak{}Nominal/\allowbreak{}Replay.v}.
+
+\begin{definition}[\coq{observed}, \coq{observation}, \coq{reaches}]
+Observations $o \in \{\mathsf{yes}, \mathsf{no}, \mathsf{error}\}$ denote $\halt\,\tru$,
+$\halt\,\fls$, $\err$.
+$\cfg{\Sigma}{M} \Downarrow o$ (\coq{reaches}) iff $\cfg{\Sigma}{M} \steps \cfg{\Sigma'}{o}$ for some $\Sigma'$.
+\end{definition}
+
+\begin{definition}[\coq{atomsV}, \coq{atomsC}, \coq{future}]
+$M\langle f\rangle$ renames every case name $\sigma_n$ to $\sigma_{f(n)}$. $f$ is a
+\emph{name embedding} from $\Sigma$ to $K$ when it is injective and sends the future
+allocations of $\Sigma$ to those of $K$ in order: $f(|\Sigma| + j) = |K| + j$.
+\end{definition}
+
+\begin{theorem}[\coq{replay\_step}, \coq{reflect\_step}, \coq{replay\_observations}, \coq{splice\_observations}]
+Renaming along a name embedding is a forward and backward simulation of $\step$, so
+$\cfg{\Sigma}{M}$ and $\cfg{K}{M\langle f\rangle}$ reach the same observations.
+\end{theorem}
+
+\begin{lemma}[\coq{step\_det}]
+$\step$ is deterministic.
+\end{lemma}
+
+% ==========================================================================
+\section{Logic}
+
+PL is a higher-order logic over the object language in the style of
+Plotkin--Abadi. It quantifies over values only; a computation enters as a thunk.
+Source: \coq{FP.sig}, \coq{PLLogic.v}, \coq{PLRules.v}.
+
+\paragraph{Conventions.} Object-language judgments in the logic are those of $L_\PL$
+with no case names: $\Theta;\Gamma \vd V : A$ means $\PL \mid \cdot \mid \Gamma \vd V : A$,
+and likewise for $\cd$. $\Theta \vdash A \vty$ and $\Theta \vdash \cB \cty$ mean that $A$,
+$\cB$ are PL types; in Rocq $\Theta$ is implicit and these premises are \coq{plV A = true},
+\coq{plC B = true} (\S1.1).
+
+\subsection{Logical types}
+
+\[
+\begin{array}{lrcl}
+\text{Logical types} & \tau, \sigma & ::= & \Prop \mid A \to \tau \mid \tau \to \sigma \\
+\text{Logical contexts} & \Delta & ::= & \cdot \mid \Delta, p{:}\tau \\
+\text{Hypotheses} & \Phi & ::= & \cdot \mid \Phi, \varphi
+\end{array}
+\]
+\[
+\Rel(A, A') := A \to A' \to \Prop
+\qquad
+\CRel(\cB, \cB') := \Rel(\U\cB, \U\cB')
+\]
+
+\subsection{Logical terms and propositions}
+
+\[
+\begin{array}{lrcl}
+\text{Logical terms} & e, \varphi, \psi, R & ::= & p \mid \lambda x{:}A.\, e \mid e\, V
+  \mid \lambda p{:}\tau.\, e \mid e\, e' \\
+&&& \mid V =_A W \mid \varphi \Rightarrow \psi
+  \mid \forall x{:}A.\, \varphi \mid \forall p{:}\tau.\, \varphi \\
+&&& \mid \forall X.\, \varphi \mid \forall \cX.\, \varphi
+  \mid \Adm_{\cB,\cB'}(R)
+\end{array}
+\]
+Propositions are logical terms of type $\Prop$. Computation equality is
+equality of thunks:
+\[
+M =_{\cB} N := \thunk\, M =_{\U\cB} \thunk\, N
+\qquad
+R\,(M, N) := R\,(\thunk\, M)\,(\thunk\, N)
+\]
+
+\subsection{Formation}
+
+Judgments: $\Theta \vdash \tau \ltype$ ($\tau$ mentions only PL types, \coq{plL}) and
+$\Theta;\Gamma;\Delta \ld e : \tau$ (\coq{ltyped}).
+
+\begin{mathpar}
+\inferrule{ }{\Theta \vdash \Prop \ltype}
+\and
+\inferrule{\Theta \vdash A \vty \\ \Theta \vdash \tau \ltype}{\Theta \vdash A \to \tau \ltype}
+\and
+\inferrule{\Theta \vdash \tau \ltype \\ \Theta \vdash \sigma \ltype}{\Theta \vdash \tau \to \sigma \ltype}
+\end{mathpar}
+
+\begin{mathpar}
+\inferrule{p{:}\tau \in \Delta}{\Theta;\Gamma;\Delta \ld p : \tau}
+\and
+\inferrule{\Theta \vdash A \vty \\ \Theta;\Gamma, x{:}A;\Delta \ld e : \tau}{\Theta;\Gamma;\Delta \ld \lambda x{:}A.\, e : A \to \tau}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld e : A \to \tau \\ \Theta;\Gamma \vd V : A}{\Theta;\Gamma;\Delta \ld e\, V : \tau}
+\\
+\inferrule{\Theta \vdash \tau \ltype \\ \Theta;\Gamma;\Delta, p{:}\tau \ld e : \sigma}{\Theta;\Gamma;\Delta \ld \lambda p{:}\tau.\, e : \tau \to \sigma}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld e : \tau \to \sigma \\ \Theta;\Gamma;\Delta \ld e' : \tau}{\Theta;\Gamma;\Delta \ld e\, e' : \sigma}
+\\
+\inferrule{\Theta;\Gamma \vd V : A \\ \Theta;\Gamma \vd W : A}{\Theta;\Gamma;\Delta \ld V =_A W : \Prop}
+\and
+\inferrule{\Theta;\Gamma;\Delta \ld \varphi : \Prop \\ \Theta;\Gamma;\Delta \ld \psi : \Prop}{\Theta;\Gamma;\Delta \ld \varphi \Rightarrow \psi : \Prop}
+\\
+\inferrule{\Theta \vdash A \vty \\ \Theta;\Gamma, x{:}A;\Delta \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall x{:}A.\, \varphi : \Prop}
+\and
+\inferrule{\Theta \vdash \tau \ltype \\ \Theta;\Gamma;\Delta, p{:}\tau \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall p{:}\tau.\, \varphi : \Prop}
+\\
+\inferrule{\Theta, X;\Gamma;\Delta \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall X.\, \varphi : \Prop}
+\and
+\inferrule{\Theta, \cX;\Gamma;\Delta \ld \varphi : \Prop}{\Theta;\Gamma;\Delta \ld \forall \cX.\, \varphi : \Prop}
+\and
+\inferrule{\Theta \vdash \cB, \cB' \cty \\ \Theta;\Gamma;\Delta \ld R : \CRel(\cB, \cB')}{\Theta;\Gamma;\Delta \ld \Adm_{\cB,\cB'}(R) : \Prop}
+\end{mathpar}
+
+\subsection{Derivations}
+
+Judgment: $\Theta;\Gamma;\Delta;\Phi \pd \varphi$ (\coq{deriv}). Sequents in a derivation
+are not required to be well formed; the rules carry the formation premises they need.
+
+\paragraph{Structural rules.}
+\begin{mathpar}
+\inferrule{\varphi \in \Phi}{\Theta;\Gamma;\Delta;\Phi \pd \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \varphi \\ \varphi \equiv \psi}{\Theta;\Gamma;\Delta;\Phi \pd \psi}
+\end{mathpar}
+Here $\equiv$ is the equivalence generated by $(\lambda x{:}A.\, e)\, V \equiv e[V/x]$
+under any context (\coq{lconv}); it is untyped. There is no $\beta$ for $\lambda p{:}\tau.\, e$.
+
+\paragraph{Implication.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma;\Delta;\Phi, \varphi \pd \psi}{\Theta;\Gamma;\Delta;\Phi \pd \varphi \Rightarrow \psi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \varphi \Rightarrow \psi \\ \Theta;\Gamma;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \psi}
+\end{mathpar}
+
+\paragraph{Quantification over values.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma, x{:}A;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall x{:}A.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall x{:}A.\, \varphi \\ \Theta;\Gamma \vd V : A}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[V/x]}
+\end{mathpar}
+
+\paragraph{Quantification over logical terms.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma;\Delta, p{:}\tau;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall p{:}\tau.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall p{:}\tau.\, \varphi \\ \Theta;\Gamma;\Delta \ld e : \tau}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[e/p]}
+\end{mathpar}
+
+\paragraph{Quantification over types.}
+\begin{mathpar}
+\inferrule{\Theta, X;\Gamma;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall X.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall X.\, \varphi \\ \Theta \vdash A \vty}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[A/X]}
+\\
+\inferrule{\Theta, \cX;\Gamma;\Delta;\Phi \pd \varphi}{\Theta;\Gamma;\Delta;\Phi \pd \forall \cX.\, \varphi}
+\and
+\inferrule{\Theta;\Gamma;\Delta;\Phi \pd \forall \cX.\, \varphi \\ \Theta \vdash \cB \cty}{\Theta;\Gamma;\Delta;\Phi \pd \varphi[\cB/\cX]}
+\end{mathpar}
+
+\paragraph{Equality.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma \vd V : A}{\Theta;\Gamma;\Delta;\Phi \pd V =_A V}
+\and
+\inferrule{\Theta;\Gamma, x{:}A;\Delta \ld \varphi : \Prop \\
+           \Theta;\Gamma;\Delta;\Phi \pd V =_A W \\
+           \Theta;\Gamma;\Delta;\Phi \pd \varphi[V/x]}
+          {\Theta;\Gamma;\Delta;\Phi \pd \varphi[W/x]}
+\end{mathpar}
+
+\begin{remark}
+In the intro rules for $\forall x$, $\forall p$, $\forall X$, $\forall \cX$, the
+hypotheses $\Phi$ (and, for type binders, $\Gamma$ and $\Delta$) are weakened under
+the new binder.
+\end{remark}
+
+% ==========================================================================
+\section{Derived Connectives}
+
+\subsection{Definitions}
+
+Impredicative encodings; $p$ is fresh (\coq{PLLogic.v}).
+\[
+\begin{array}{rcl@{\qquad}rcl}
+\bot &:=& \forall p{:}\Prop.\, p &
+\top &:=& \bot \Rightarrow \bot \\
+\neg\varphi &:=& \varphi \Rightarrow \bot &
+\varphi \Leftrightarrow \psi &:=& (\varphi \Rightarrow \psi) \wedge (\psi \Rightarrow \varphi) \\
+\varphi \wedge \psi &:=& \forall p{:}\Prop.\, (\varphi \Rightarrow \psi \Rightarrow p) \Rightarrow p &
+\varphi \vee \psi &:=& \forall p{:}\Prop.\, (\varphi \Rightarrow p) \Rightarrow (\psi \Rightarrow p) \Rightarrow p \\
+\exists x{:}A.\, \varphi &:=& \forall p{:}\Prop.\, (\forall x{:}A.\, \varphi \Rightarrow p) \Rightarrow p &
+\exists q{:}\tau.\, \varphi &:=& \forall p{:}\Prop.\, (\forall q{:}\tau.\, \varphi \Rightarrow p) \Rightarrow p \\
+\exists X.\, \varphi &:=& \forall p{:}\Prop.\, (\forall X.\, \varphi \Rightarrow p) \Rightarrow p &
+\exists \cX.\, \varphi &:=& \forall p{:}\Prop.\, (\forall \cX.\, \varphi \Rightarrow p) \Rightarrow p
+\end{array}
+\]
+
+\subsection{Derived rules}
+
+The following rules are derived in \coq{PLRules.v} (\coq{D\_FalseE}, \coq{D\_AndI},
+\coq{D\_AndE1/\allowbreak{}2}, \coq{D\_OrI1/\allowbreak{}2}, \coq{D\_OrE}, \coq{D\_ExVI}, \coq{D\_ExVE},
+\coq{D\_ExTVI/\allowbreak{}E}, \coq{D\_ExTCI/\allowbreak{}E}, \coq{D\_IffE1/\allowbreak{}2}). The rules for $\top$, $\neg$,
+$\Leftrightarrow$-introduction and $\exists q{:}\tau$ are not in \coq{PLRules.v}; they are derivable
+from the same encodings but not formalized. We write $\Phi \pd \varphi$ for $\Theta;\Gamma;\Delta;\Phi \pd \varphi$. The Rocq
+versions of the eliminations for $\bot$, $\wedge$, $\vee$, $\exists$ and $\Leftrightarrow$ also
+take a formation premise for the proposition they conclude.
+
+\paragraph{Truth, falsity, negation.}
+\begin{mathpar}
+\inferrule{ }{\Phi \pd \top}
+\and
+\inferrule{\Phi \pd \bot}{\Phi \pd \varphi}
+\and
+\inferrule{\Phi, \varphi \pd \bot}{\Phi \pd \neg\varphi}
+\and
+\inferrule{\Phi \pd \neg\varphi \\ \Phi \pd \varphi}{\Phi \pd \bot}
+\end{mathpar}
+
+\paragraph{Conjunction, disjunction, equivalence.}
+\begin{mathpar}
+\inferrule{\Phi \pd \varphi \\ \Phi \pd \psi}{\Phi \pd \varphi \wedge \psi}
+\and
+\inferrule{\Phi \pd \varphi \wedge \psi}{\Phi \pd \varphi}
+\and
+\inferrule{\Phi \pd \varphi \wedge \psi}{\Phi \pd \psi}
+\\
+\inferrule{\Phi \pd \varphi}{\Phi \pd \varphi \vee \psi}
+\and
+\inferrule{\Phi \pd \psi}{\Phi \pd \varphi \vee \psi}
+\and
+\inferrule{\Phi \pd \varphi \vee \psi \\ \Phi, \varphi \pd \chi \\ \Phi, \psi \pd \chi}{\Phi \pd \chi}
+\\
+\inferrule{\Phi, \varphi \pd \psi \\ \Phi, \psi \pd \varphi}{\Phi \pd \varphi \Leftrightarrow \psi}
+\and
+\inferrule{\Phi \pd \varphi \Leftrightarrow \psi \\ \Phi \pd \varphi}{\Phi \pd \psi}
+\and
+\inferrule{\Phi \pd \varphi \Leftrightarrow \psi \\ \Phi \pd \psi}{\Phi \pd \varphi}
+\end{mathpar}
+
+\paragraph{Existentials.}
+\begin{mathpar}
+\inferrule{\Theta;\Gamma \vd V : A \\ \Phi \pd \varphi[V/x]}{\Phi \pd \exists x{:}A.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists x{:}A.\, \varphi \\ \Theta;\Gamma, x{:}A;\Delta;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\\
+\inferrule{\Theta;\Gamma;\Delta \ld e : \tau \\ \Phi \pd \varphi[e/q]}{\Phi \pd \exists q{:}\tau.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists q{:}\tau.\, \varphi \\ \Theta;\Gamma;\Delta, q{:}\tau;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\\
+\inferrule{\Theta \vdash A \vty \\ \Phi \pd \varphi[A/X]}{\Phi \pd \exists X.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists X.\, \varphi \\ \Theta, X;\Gamma;\Delta;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\\
+\inferrule{\Theta \vdash \cB \cty \\ \Phi \pd \varphi[\cB/\cX]}{\Phi \pd \exists \cX.\, \varphi}
+\and
+\inferrule{\Phi \pd \exists \cX.\, \varphi \\ \Theta, \cX;\Gamma;\Delta;\Phi, \varphi \pd \chi}
+          {\Phi \pd \chi}
+\end{mathpar}
+In each elimination rule the bound variable does not occur in $\chi$, and $\Phi$
+(and, for type variables, $\Gamma$, $\Delta$) is weakened under it.
+
+% ==========================================================================
+\section{Object-Language Rules}
+
+Primitive rules of PL that mention object-language terms (\coq{PLLogic.v}). As in
+\S3, $\Phi \pd \varphi$ abbreviates $\Theta;\Gamma;\Delta;\Phi \pd \varphi$.
+
+\subsection{Values}
+
+\begin{mathpar}
+\inferrule*[right=IndB]{\Phi \pd \varphi[\tru/x] \\ \Phi \pd \varphi[\fls/x]}
+          {\Phi \pd \forall x{:}\Bool.\, \varphi}
+\and
+\inferrule*[right=TrueNeFalse]{ }{\Phi \pd \neg(\tru =_{\Bool} \fls)}
+\\
+\inferrule*[right=SurjPair]{\Theta;\Gamma \vd V : A_1 \times A_2}
+          {\Phi \pd \exists x_1{:}A_1.\, \exists x_2{:}A_2.\, V =_{A_1 \times A_2} (x_1, x_2)}
+\end{mathpar}
+
+\subsection{Equational theory: $\beta$, $\eta$, error}
+
+\paragraph{$\beta$.}
+\begin{mathpar}
+\inferrule*[right=BetaU]{\Theta;\Gamma \cd M : \cB}
+          {\Phi \pd \force\,(\thunk\, M) =_{\cB} M}
+\and
+\inferrule*[right=BetaLam]{\Theta;\Gamma, x{:}A \cd M : \cB \\ \Theta;\Gamma \vd V : A}
+          {\Phi \pd (\lambda x{:}A.\, M)\, V =_{\cB} M[V/x]}
+\\
+\inferrule*[right=BetaTV]{\Theta, X;\Gamma \cd M : \cB \\ \Theta \vdash A \vty}
+          {\Phi \pd (\Lam X.\, M)[A] =_{\cB[A/X]} M[A/X]}
+\and
+\inferrule*[right=BetaTC]{\Theta, \cX;\Gamma \cd M : \cB \\ \Theta \vdash \cB' \cty}
+          {\Phi \pd (\Lam \cX.\, M)[\cB'] =_{\cB[\cB'/\cX]} M[\cB'/\cX]}
+\\
+\inferrule*[right=BetaTrue]{\Theta;\Gamma \cd M : \cB \\ \Theta;\Gamma \cd N : \cB}
+          {\Phi \pd \recB{\tru}{M}{N} =_{\cB} M}
+\and
+\inferrule*[right=BetaFalse]{\Theta;\Gamma \cd M : \cB \\ \Theta;\Gamma \cd N : \cB}
+          {\Phi \pd \recB{\fls}{M}{N} =_{\cB} N}
+\\
+\inferrule*[right=BetaProd]{\Theta;\Gamma \vd V : A_1 \\ \Theta;\Gamma \vd W : A_2 \\
+                            \Theta;\Gamma, x{:}A_1, y{:}A_2 \cd M : \cB}
+          {\Phi \pd \recP{(V,W)}{x}{y}{M} =_{\cB} M[V/x, W/y]}
+\\
+\inferrule*[right=Fix]{\Theta \vdash \cB \cty \\ \Theta;\Gamma, x{:}\U\cB \cd M : \cB}
+          {\Phi \pd \fix\, x{:}\U\cB.\, M =_{\cB} M[\thunk\,(\fix\, x{:}\U\cB.\, M)/x]}
+\end{mathpar}
+
+\paragraph{$\eta$.}
+\begin{mathpar}
+\inferrule*[right=EtaU]{\Theta;\Gamma \vd V : \U\cB}
+          {\Phi \pd \thunk\,(\force\, V) =_{\U\cB} V}
+\and
+\inferrule*[right=EtaArr]{\Theta;\Gamma \cd M : A \to \cB}
+          {\Phi \pd M =_{A \to \cB} \lambda x{:}A.\, M\, x}
+\and
+\inferrule*[right=EtaTV]{\Theta;\Gamma \cd M : \forall X.\, \cB}
+          {\Phi \pd M =_{\forall X.\, \cB} \Lam X.\, M[X]}
+\and
+\inferrule*[right=EtaTC]{\Theta;\Gamma \cd M : \forall \cX.\, \cB}
+          {\Phi \pd M =_{\forall \cX.\, \cB} \Lam \cX.\, M[\cX]}
+\end{mathpar}
+with $x$, $X$, $\cX$ fresh.
+
+\paragraph{Error.}
+\begin{mathpar}
+\inferrule*[right=ErrApp]{\Theta \vdash A \to \cB \cty \\ \Theta;\Gamma \vd V : A}{\Phi \pd \err\, V =_{\cB} \err}
+\and
+\inferrule*[right=ErrAppV]{\Theta \vdash \forall X.\,\cB \cty \\ \Theta \vdash A \vty}{\Phi \pd \err[A] =_{\cB[A/X]} \err}
+\and
+\inferrule*[right=ErrAppC]{\Theta \vdash \forall \cX.\,\cB \cty \\ \Theta \vdash \cB' \cty}{\Phi \pd \err[\cB'] =_{\cB[\cB'/\cX]} \err}
+\end{mathpar}
+
+\subsection{Congruence}
+
+Leibniz substitution (\S2.4) replaces values only, so equal computations are
+propagated through computation positions by separate rules.
+
+\paragraph{Evaluation positions.}
+\begin{mathpar}
+\inferrule*[right=CongApp]{\Phi \pd M =_{A \to \cB} N \\ \Theta;\Gamma \vd V : A}
+          {\Phi \pd M\, V =_{\cB} N\, V}
+\and
+\inferrule*[right=CongRecB]{\Theta;\Gamma \vd V : \Bool \\ \Phi \pd M =_{\cB} M' \\ \Phi \pd N =_{\cB} N'}
+          {\Phi \pd \recB{V}{M}{N} =_{\cB} \recB{V}{M'}{N'}}
+\\
+\inferrule*[right=CongTAppV]{\Phi \pd M =_{\forall X.\, \cB} N \\ \Theta \vdash A \vty}
+          {\Phi \pd M[A] =_{\cB[A/X]} N[A]}
+\and
+\inferrule*[right=CongTAppC]{\Phi \pd M =_{\forall \cX.\, \cB} N \\ \Theta \vdash \cB' \cty}
+          {\Phi \pd M[\cB'] =_{\cB[\cB'/\cX]} N[\cB']}
+\end{mathpar}
+
+\paragraph{Under binders ($\xi$).}
+\begin{mathpar}
+\inferrule*[right=XiLam]{\Theta;\Gamma, x{:}A;\Delta \ld M =_{\cB} N : \Prop \\
+                         \Theta;\Gamma, x{:}A;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \lambda x{:}A.\, M =_{A \to \cB} \lambda x{:}A.\, N}
+\\
+\inferrule*[right=XiTLamV]{\Theta, X;\Gamma;\Delta \ld M =_{\cB} N : \Prop \\
+                           \Theta, X;\Gamma;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \Lam X.\, M =_{\forall X.\, \cB} \Lam X.\, N}
+\and
+\inferrule*[right=XiTLamC]{\Theta, \cX;\Gamma;\Delta \ld M =_{\cB} N : \Prop \\
+                           \Theta, \cX;\Gamma;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \Lam \cX.\, M =_{\forall \cX.\, \cB} \Lam \cX.\, N}
+\\
+\inferrule*[right=XiProd]{\Theta;\Gamma \vd V : A_1 \times A_2 \\
+                          \Theta;\Gamma, x{:}A_1, y{:}A_2;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \recP{V}{x}{y}{M} =_{\cB} \recP{V}{x}{y}{N}}
+\and
+\inferrule*[right=XiFix]{\Theta;\Gamma, x{:}\U\cB;\Delta \ld M =_{\cB} N : \Prop \\
+                         \Theta;\Gamma, x{:}\U\cB;\Delta;\Phi \pd M =_{\cB} N}
+          {\Phi \pd \fix\, x{:}\U\cB.\, M =_{\cB} \fix\, x{:}\U\cB.\, N}
+\end{mathpar}
+In each $\xi$ rule, $\Phi$ (and, under a type binder, $\Gamma$ and $\Delta$) is
+weakened under the new binder. \textsc{XiLam}, \textsc{XiTLamV}, \textsc{XiTLamC} and
+\textsc{XiFix} carry formation premises because derivations are not required to be well
+formed (\S2.4); \textsc{XiProd} has none.
+
+% ==========================================================================
+\section{Parametricity}
+
+\subsection{Computation relations}
+
+For $R : \CRel(\cB, \cB')$, recall $R\,(M, N) := R\,(\thunk\, M)\,(\thunk\, N)$
+(\S2.2). $\Adm_{\cB,\cB'}(R)$ is primitive (\S2.3); its rules are in \S5.4.
+
+\begin{definition}[\coq{Pointed}, \coq{CompRel}]
+\begin{align*}
+\mathsf{Pointed}(R) &:= R\,(\err, \err) \\
+\mathsf{CompRel}_{\cB,\cB'}(R) &:= \mathsf{Pointed}(R) \wedge \Adm_{\cB,\cB'}(R)
+\end{align*}
+\end{definition}
+
+\subsection{Relational interpretation}
+
+\begin{definition}[Relation environments, \coq{renv}]
+A relation environment $\rho$ assigns
+\[
+X \mapsto (A_X, A'_X, R_X),\ R_X : \Rel(A_X, A'_X)
+\qquad
+\cX \mapsto (\cB_{\cX}, \cB'_{\cX}, R_{\cX}),\ R_{\cX} : \CRel(\cB_{\cX}, \cB'_{\cX}).
+\]
+$\rho_L$ and $\rho_R$ are the type substitutions $X \mapsto A_X$, $\cX \mapsto \cB_{\cX}$ and
+$X \mapsto A'_X$, $\cX \mapsto \cB'_{\cX}$ (\coq{tLV}, \coq{tRV}, \coq{tLC}, \coq{tRC}).
+$\rho[X \mapsto (A, A', R)]$ and $\rho[\cX \mapsto (\cB, \cB', R)]$ update one entry.
+\end{definition}
+
+\begin{definition}[Equality relation and identity environment, \coq{eqR}, \coq{eqEnv}]
+\[
+\eqR_A := \lambda x{:}A.\, \lambda y{:}A.\, x =_A y
+\qquad
+\mathsf{id} := \{\, X \mapsto (X, X, \eqR_X),\ \ \cX \mapsto (\cX, \cX, \eqR_{\U\cX}) \,\}
+\]
+\end{definition}
+
+\begin{definition}[\coq{relV}, \coq{relC}]
+By mutual recursion on types:
+\[
+\relV{A}{\rho} : \Rel(\rho_L A, \rho_R A)
+\qquad
+\relC{\cB}{\rho} : \CRel(\rho_L \cB, \rho_R \cB)
+\]
+\begin{align*}
+\relV{X}{\rho} &:= R_X \\
+\relV{\Bool}{\rho} &:= \eqR_{\Bool} \\
+\relV{\Case\,A}{\rho} &:= \eqR_{\Case(\rho_L A)} \qquad
+\relV{\OSum}{\rho} := \eqR_{\OSum} \qquad (\text{not PL types}) \\
+\relV{A_1 \times A_2}{\rho} &:= \lambda p\, q.\ \exists x_1\, x_2\, y_1\, y_2.\
+  p = (x_1, x_2) \wedge q = (y_1, y_2) \\
+  &\qquad\qquad \wedge \relV{A_1}{\rho}\, x_1\, y_1 \wedge \relV{A_2}{\rho}\, x_2\, y_2 \\
+\relV{\U\cB}{\rho} &:= \relC{\cB}{\rho} \\[1ex]
+\relC{\cX}{\rho} &:= R_{\cX} \\
+\relC{\Obs}{\rho} &:= \eqR_{\U\Obs} \\
+\relC{A \to \cB}{\rho} &:= \lambda f\, g.\ \forall v\, w.\
+  \relV{A}{\rho}\, v\, w \Rightarrow \relC{\cB}{\rho}\, ((\force\, f)\, v,\ (\force\, g)\, w) \\
+\relC{\forall X.\, \cB}{\rho} &:= \lambda f\, g.\ \forall Y\, Z.\ \forall R{:}\Rel(Y, Z).\
+  \relC{\cB}{\rho[X \mapsto (Y, Z, R)]}\, ((\force\, f)[Y],\ (\force\, g)[Z]) \\
+\relC{\forall \cX.\, \cB}{\rho} &:= \lambda f\, g.\ \forall \cY\, \underline{Z}.\ \forall R{:}\CRel(\cY, \underline{Z}).\
+  \mathsf{CompRel}_{\cY,\underline{Z}}(R) \Rightarrow \\
+  &\qquad\qquad \relC{\cB}{\rho[\cX \mapsto (\cY, \underline{Z}, R)]}\, ((\force\, f)[\cY],\ (\force\, g)[\underline{Z}])
+\end{align*}
+Left-hand bound variables range over $\rho_L$ of the corresponding type and
+right-hand ones over $\rho_R$: $x_i : \rho_L A_i$, $y_i : \rho_R A_i$,
+$v : \rho_L A$, $w : \rho_R A$, and $f : \U(\rho_L \cB_0)$, $g : \U(\rho_R \cB_0)$ for the
+type $\cB_0$ being interpreted. $Y, Z, \cY, \underline{Z}$ are fresh.
+\end{definition}
+
+\subsection{Identity extension}
+
+\begin{mathpar}
+\inferrule*[right=IdExtV]{\Theta;\Gamma \vd V : A \\ \Theta;\Gamma \vd W : A}
+          {\Phi \pd \relV{A}{\mathsf{id}}\, V\, W \Leftrightarrow V =_A W}
+\and
+\inferrule*[right=IdExtC]{\Theta;\Gamma \cd M : \cB \\ \Theta;\Gamma \cd N : \cB}
+          {\Phi \pd \relC{\cB}{\mathsf{id}}\, (M, N) \Leftrightarrow M =_{\cB} N}
+\end{mathpar}
+
+\subsection{Admissibility}
+
+\begin{definition}[\coq{FixClosed}]
+\begin{align*}
+\mathsf{FixClosed}_{\cB,\cB'}(R) &:= \forall f{:}\U(\U\cB \to \cB).\ \forall g{:}\U(\U\cB' \to \cB'). \\
+&\qquad (\forall x{:}\U\cB.\ \forall y{:}\U\cB'.\ R\,x\,y \Rightarrow R\,((\force\, f)\, x,\ (\force\, g)\, y)) \\
+&\qquad \Rightarrow R\,(\fix\, x{:}\U\cB.\, (\force\, f)\, x,\ \fix\, y{:}\U\cB'.\, (\force\, g)\, y)
+\end{align*}
+\end{definition}
+
+\begin{mathpar}
+\inferrule*[right=AdmEq]{\Theta \vdash \cB \cty}{\Phi \pd \Adm_{\cB,\cB}(\eqR_{\U\cB})}
+\and
+\inferrule*[right=FixInd]{\Phi \pd \Adm_{\cB,\cB'}(R)}{\Phi \pd \mathsf{FixClosed}_{\cB,\cB'}(R)}
+\\
+\inferrule*[right=CompRel]{\Theta \vdash \cB \cty \\ \Theta;\Gamma;\Delta \ld R_X : \Rel(A_X, A'_X) \ \ (\text{all } X) \\
+                           \Theta;\Gamma;\Delta \ld R_{\cX} : \CRel(\cB_{\cX}, \cB'_{\cX}) \ \ (\text{all } \cX) \\\\
+                           \Phi \pd \mathsf{CompRel}_{\cB_{\cX},\cB'_{\cX}}(R_{\cX}) \ \ (\text{all } \cX)}
+          {\Phi \pd \mathsf{CompRel}_{\rho_L\cB,\,\rho_R\cB}(\relC{\cB}{\rho})}
+\end{mathpar}
+In \textsc{CompRel}, $\rho$ assigns $(A_X, A'_X, R_X)$ and $(\cB_{\cX}, \cB'_{\cX}, R_{\cX})$;
+the premises range over all type variables, so the rule is infinitary.
+
+% ==========================================================================
+% ==========================================================================
+\section{Translation and Wrapping}
+
+The translation $\tr{-}$ from $L_\PL$ to $L_\FPL$ gives every type abstraction a case
+argument and every type application a fresh case. The wrapping $\W$ is indexed by PL
+types and acts on FPL terms of the translated type. Source: \coq{Translate.v}.
+
+\begin{definition}[\coq{trV}, \coq{trC}]
+$\tr{\forall X.\,\cB} := \forall X.\, \Case\,X \to \tr{\cB}$; every other type former is
+mapped to itself.
+\end{definition}
+
+\begin{definition}[\coq{trv}, \coq{trc}]
+\[
+\tr{\Lam X.\, M} := \Lam X.\, \lambda \sigma{:}\Case\,X.\, \tr{M}
+\qquad
+\tr{M[A]} := \new_{\tr{A}}\,\sigma.\ \tr{M}[\tr{A}]\ \sigma
+\]
+with $\sigma$ fresh; every other former is mapped homomorphically.
+\end{definition}
+
+\begin{theorem}[\coq{tr\_typed}]
+If $\PL \mid \Sigma \mid \Gamma \cd M : \cB$ then
+$\FPL \mid \tr{\Sigma} \mid \tr{\Gamma} \cd \tr{M} : \tr{\cB}$, and likewise for values.
+\end{theorem}
+
+\begin{definition}[\coq{Wv}, \coq{Wc}]
+There are no complex values, so wrapping a value is in continuation form:
+$\W_A(V; K) = K[\W_A(V)/x]$ (\coq{Wv}), and $\W_{\cB}(M)$ (\coq{Wc}).
+\begin{align*}
+\W_{A_1 \times A_2}(V) &:= \recP{V}{x}{y}{(\W_{A_1} x, \W_{A_2} y)} &
+\W_{\U\cB}(V) &:= \thunk\,(\W_{\cB}(\force\, V)) \\
+\W_{A \to \cB}(M) &:= \lambda x.\, \W_{\cB}(M\, (\W_A x)) &
+\W_{\forall \cX.\,\cB}(M) &:= \Lam \cX.\, \W_{\cB}(M[\cX]) \\
+\W_{\forall X.\,\cB}(M) &:= \Lam X.\, \lambda \sigma{:}\Case\,X.\ \W_{\cB}(\new_X\,\sigma'.\ M[X]\,\sigma')
+\end{align*}
+and the identity elsewhere. $\sigma$ is unused and $\sigma'$ is fresh.
+\end{definition}
+
+\begin{definition}[\coq{Wvar}, \coq{Wvars}, \coq{WG}]
+$\W_{\Gamma \vdash \cB}(M)$ wraps the result with $\W_{\cB}$ and each free variable
+$x{:}A \in \Gamma$ with $\W_A$.
+\end{definition}
+
+\begin{theorem}[\coq{W\_typed}, \coq{WG\_typed}, \coq{trW\_typed}]
+Wrapping preserves FPL typing at translated types. In particular, if
+$\Gamma \vdash_\PL M : \cB$ then $\cdot \mid \tr{\Gamma} \vdash_\FPL \W_{\Gamma \vdash \cB}(\tr{M}) : \tr{\cB}$.
+\end{theorem}
+
+% ==========================================================================
+\section{Realizer Model}
+
+PL is interpreted by relational PERs over an untyped CBPV; PL terms are realized by
+erasing their types. Source: \coq{UC.sig}, \coq{Realizers.v}, \coq{Erase.v}, \coq{Unwind.v},
+\coq{TT.v}, \coq{Model.v}, \coq{SemSubst.v}, \coq{Fundamental.v}.
+
+\begin{remark}
+This model exists twice on the path. The native files \coq{Realizers} through
+\coq{LogicModel} are imported (by \coq{codexClean/\allowbreak{}Kripke/\allowbreak{}Predicates.v}); the native
+\coq{Soundness} is not. \coq{codexClean/\allowbreak{}ScriptReplay/} contains copies of
+\coq{Realizers}, \coq{Erase}, \coq{Unwind}, \coq{TT}, \coq{Model}, \coq{SemSubst},
+\coq{Fundamental}, \coq{LogicModel} and \coq{Soundness} over realizers extended with
+control and choice (\S11); the proof uses that instance.
+\end{remark}
+
+\subsection{Realizers}
+
+\[
+\begin{array}{lrcl}
+\text{Values} & v, w & ::= & x \mid \tru \mid \fls \mid (v, w) \mid \thunk\, m \\
+\text{Computations} & m, n & ::= & \force\, v \mid \lambda x.\, m \mid m\, v
+  \mid \recB{v}{m}{n} \mid \recP{v}{x}{y}{m} \\
+&&& \mid \halt\, v \mid \err \mid \fix\, x.\, m \mid \fix_n\, x.\, m
+\end{array}
+\]
+$\fix_n$ unfolds at most $n$ times and then loops: these are the approximants of $\fix$.
+
+\begin{definition}[\coq{ustep}, \coq{ueval}, \coq{udiv}]
+$m \ustep m'$ is small-step reduction with evaluation context $[\cdot]\,v$:
+the redexes of \S1.5 restricted to these formers, plus
+$\fix_{n+1}\, x.\, m \ustep m[\thunk\,(\fix_n\, x.\, m)/x]$ and
+$\fix_0\, x.\, m \ustep \fix_0\, x.\, m$. Terminals are $\lambda$, $\halt$ and $\err$.
+$m \Downarrow t$ means $m \usteps t$ with $t$ terminal; $m \Uparrow$ means every reduct steps.
+\end{definition}
+
+\begin{lemma}[\coq{ustep\_det}, \coq{ueval\_det}, \coq{ueval\_steps}, \coq{udiv\_steps}]
+$\ustep$ is deterministic, $\Downarrow$ is functional, and both $\Downarrow t$ and $\Uparrow$
+are invariant under reduction.
+\end{lemma}
+
+\subsection{Erasure}
+
+\begin{definition}[\coq{erv}, \coq{erc}]
+$\er{-}$ drops type annotations and erases type abstraction and application:
+$\er{\Lam X.\,M} = \er{\Lam \cX.\,M} = \er{M[A]} = \er{M[\cB]} = \er{M}$.
+The FPL-only formers are sent to dummies ($\er{\inj_s V} = \er{\sigma_n} = \tru$,
+$\er{\new\ldots} = \er{\kw{rec}_\OSum\ldots} = \err$).
+\end{definition}
+
+\begin{lemma}[\coq{erase\_subst}, \coq{erase\_tsubstV}, \coq{erase\_tsubstC}]
+Erasure commutes with value substitution and ignores type substitution.
+\end{lemma}
+
+
+
+\subsection{Unwinding and biorthogonality}
+
+\begin{definition}[\coq{apV}, \coq{apC}]
+$m \sqsubseteq_k m'$ when $m'$ is $m$ with some occurrences of $\fix\, x.\, n$ replaced by
+$\fix_j\, x.\, n'$ with $j \geq k$ (and everything else related the same way).
+\end{definition}
+
+\begin{definition}[\coq{plug}, \coq{obs}, \coq{obsEq}]
+A stack $\kappa$ is a list of argument values; $\kappa[m]$ applies $m$ to them, innermost
+first. The observable outcomes are $\halt\,\tru$, $\halt\,\fls$ and $\err$;
+$m \simeq m'$ means $m \Downarrow o \iff m' \Downarrow o$ for each observable $o$.
+\end{definition}
+
+\begin{theorem}[Unwinding, \coq{unwind\_fix}, \coq{unwind\_fixN}]
+For an observable $o$:
+$\kappa[\fix\, x.\, m] \Downarrow o \iff \exists n.\ \kappa[\fix_n\, x.\, m] \Downarrow o$.
+\end{theorem}
+
+\begin{definition}[\coq{perp}, \coq{TT}, \coq{TTclosed}]
+For $S$ a relation on realizer computations:
+\begin{align*}
+S^\top &:= \{\, (\kappa, \kappa') \mid \forall (m, m') \in S.\ \kappa[m] \simeq \kappa'[m'] \,\} \\
+S^\TT &:= \{\, (m, m') \mid \forall (\kappa, \kappa') \in S^\top.\ \kappa[m] \simeq \kappa'[m'] \,\}
+\end{align*}
+$S$ is $\TT$-closed when $S^\TT \subseteq S$.
+\end{definition}
+
+\begin{lemma}[\coq{TT\_incl}, \coq{TT\_mono}, \coq{TT\_idem}, \coq{TT\_sym}, \coq{TT\_trans}]
+$S \subseteq S^\TT$, $(-)^\TT$ is monotone and idempotent, and $S^\TT$ is a PER when $S$ is.
+\end{lemma}
+
+\begin{theorem}[Fixpoint induction, \coq{TT\_fixind}]
+Let $S$ be $\TT$-closed, and suppose
+\[
+(n, n') \in S \implies (m[\thunk\, n/x],\ m'[\thunk\, n'/x]) \in S.
+\]
+Then $(\fix\, x.\, m,\ \fix\, x.\, m') \in S$.
+\end{theorem}
+
+\begin{definition}[Relative closure, \coq{dperp}, \coq{TTr}, \coq{closedR}]
+For PERs $P$, $Q$ and $S$ a relation from $P$ to $Q$, keep only tests that are stable on
+the domains: $(\kappa, \kappa') \in S^{\top}_{P,Q}$ iff $(\kappa,\kappa) \in P^\top$,
+$(\kappa',\kappa') \in Q^\top$ and $(\kappa,\kappa') \in S^\top$. Then
+$S^{\TT}_{P,Q} := \{(m,m') \mid \forall (\kappa,\kappa') \in S^\top_{P,Q}.\ \kappa[m] \simeq \kappa'[m']\}$,
+and $S$ is \emph{closed} when every $(m,m') \in S^\TT_{P,Q}$ with $m \in |P|$, $m' \in |Q|$
+is in $S$.
+\end{definition}
+
+\begin{lemma}[\coq{TTr\_left}, \coq{TTr\_right}, \coq{TTr\_id}, \coq{closedR\_err}, \coq{closedR\_fix\_approx}]
+$S^\TT_{P,Q}$ is saturated by $P$ on the left and $Q$ on the right; at the identity it is
+the plain closure. Closed relations contain $(\err,\err)$ when $P$ and $Q$ do, and relate
+$\fix$ when they relate all approximants.
+\end{lemma}
+
+\subsection{Relational PERs}
+
+\begin{definition}[\coq{Lift}]
+For a relation $R$ on terminals,
+$\mathrm{Lift}\,R\ m\ m'$ iff both diverge, or both run to $\err$, or both run to non-$\err$
+terminals related by $R$.
+\end{definition}
+
+\begin{definition}[\coq{VPER}, \coq{CPER}, \coq{cTT}]
+A value PER is a symmetric, transitive relation on realizer values. A computation PER is
+a symmetric, transitive, $\TT$-closed relation on realizer computations. For a PER $T$ on
+terminals, $\mathrm{cTT}(T) := (\mathrm{Lift}\,T)^\TT$ is a computation PER.
+\end{definition}
+
+\begin{definition}[\coq{vsat}, \coq{csat}]
+$R$ is a relation from $P$ to $Q$ when it is saturated: $P\,v\,v' \wedge R\,v'\,w \Rightarrow R\,v\,w$
+and $R\,v\,w' \wedge Q\,w'\,w \Rightarrow R\,v\,w$ (likewise on computations).
+\end{definition}
+
+\begin{definition}[Environments, \coq{penv}, \coq{renv}, \coq{diag}, \coq{rconv}, \coq{wf}]
+A PER environment $\eta$ gives each value type variable a VPER and each computation type
+variable a CPER. A relational environment $\rho$ consists of two PER environments
+$\rho_L$, $\rho_R$ and, for each type variable, a relation between its two PERs.
+$\mathrm{diag}(\eta)$ uses $\eta$ on both sides with the PERs as relations; $\rho^{-1}$ swaps
+the sides. $\rho$ is well formed when every value relation is saturated and every
+computation relation is saturated and closed.
+\end{definition}
+
+\begin{definition}[Semantic types, \coq{RTyV}, \coq{RTyC}]
+A semantic value type $F$ has a PER $F^P(\eta)$ at each PER environment and a relation
+$F^R(\rho)$ at each relational environment, such that $F^R$ respects equivalent
+environments, $F^R(\rho)$ is saturated from $F^P(\rho_L)$ to $F^P(\rho_R)$ when $\rho$ is
+well formed, $F^R(\mathrm{diag}\,\eta) = F^P(\eta)$ (identity extension) and
+$F^R(\rho^{-1}) = (F^R(\rho))^{-1}$. A semantic computation type also has $F^R(\rho)$ closed.
+\end{definition}
+
+\begin{definition}[\coq{semV}, \coq{semC}]
+$\sem{A}$ and $\sem{\cB}$, given by their relations (the PER is the relation at $\mathrm{diag}$):
+\begin{align*}
+\sem{X}^R\rho &:= R_X \\
+\sem{\Bool}^R\rho &:= \{(\tru,\tru),(\fls,\fls)\} \\
+\sem{A_1 \times A_2}^R\rho &:= \{((v_1,v_2),(w_1,w_2)) \mid (v_i,w_i) \in \sem{A_i}^R\rho\} \\
+\sem{\U\cB}^R\rho &:= \{(\thunk\, m, \thunk\, m') \mid (m,m') \in \sem{\cB}^R\rho\} \\
+\sem{\cX}^R\rho &:= R_{\cX} \\
+\sem{\Obs}^R\rho &:= \mathrm{cTT}\{(\halt\, b, \halt\, b) \mid b \in \{\tru,\fls\}\}
+\end{align*}
+\begin{align*}
+\sem{A \to \cB}^R\rho &:= \{(m,m') \mid \forall v \in |\sem{A}^P\rho_L|,\ w \in |\sem{A}^P\rho_R|.\
+  (v,w) \in \sem{A}^R\rho \Rightarrow (m\,v, m'\,w) \in \sem{\cB}^R\rho\} \\
+\sem{\forall X.\,\cB}^R\rho &:= \{(m,m') \mid \forall P\, Q\, R \text{ saturated}.\
+  (m,m') \in \sem{\cB}^R(\rho, X \mapsto (P,Q,R))\} \\
+\sem{\forall \cX.\,\cB}^R\rho &:= \{(m,m') \mid \forall P\, Q\, R \text{ saturated and closed}.\
+  (m,m') \in \sem{\cB}^R(\rho, \cX \mapsto (P,Q,R))\}
+\end{align*}
+$\Case$ and $\OSum$ are not PL types and are sent to $\sem{\Bool}$. Type quantifiers are
+erased: the realizer is the same at every instance.
+\end{definition}
+
+\begin{lemma}[\coq{sem\_ren}, \coq{sem\_subst}, \coq{sem\_vinst}, \coq{sem\_cinst}]
+Interpretation commutes with renaming and substitution; in particular
+$\sem{\cB[A/X]}^R\rho = \sem{\cB}^R(\rho, X \mapsto (\sem{A}^P\rho_L, \sem{A}^P\rho_R, \sem{A}^R\rho))$
+pointwise, and likewise for $\cB[\cB'/\cX]$.
+\end{lemma}
+
+\subsection{Fundamental lemma}
+
+\begin{definition}[\coq{Grel}]
+$(\gamma, \gamma') \in \GR\sem{\Gamma}\rho$ iff for each $x{:}A \in \Gamma$,
+$(\gamma x, \gamma' x) \in \sem{A}^R\rho$, $\gamma x \in |\sem{A}^P\rho_L|$ and
+$\gamma' x \in |\sem{A}^P\rho_R|$.
+\end{definition}
+
+\begin{theorem}[\coq{fundamental}, \coq{fundamental\_closed}]
+If $\PL \mid \Sigma \mid \Gamma \cd M : \cB$, $\rho$ is well formed and
+$(\gamma,\gamma') \in \GR\sem{\Gamma}\rho$, then
+$(\er{M}[\gamma], \er{M}[\gamma']) \in \sem{\cB}^R\rho$; likewise for values. In particular a
+closed PL computation is in the PER of its type at every $\eta$.
+\end{theorem}
+
+% ==========================================================================
+\section{Interpretation of the Logic}
+
+Source: \coq{LogicModel.v}.
+
+\begin{definition}[Kinds, \coq{lsk}, \coq{sk}, \coq{lsem}, \coq{dflt}, \coq{cast}]
+Kinds $s ::= \Prop \mid v \to s \mid s \to s$, with carriers $\Prop$, $\mathit{uv} \to \sem{s}$ and
+$\sem{s} \to \sem{t}$. A logical type $\tau$ has kind $\mathrm{sk}(\tau)$ (forgetting the
+object types). Each kind has a dummy element (\coq{dflt}, $\mathit{False}$ at $\Prop$), and
+$\mathrm{cast}_{s,t}$ is the identity when $s = t$ and the dummy otherwise.
+\end{definition}
+
+\begin{definition}[\coq{resp}, \coq{lperS}]
+$\mathrm{resp}_s$ is logical equivalence at $\Prop$, extended pointwise (at $v \to s$) and
+extensionally (at $s \to t$). The PER of a logical type at $\eta$:
+\begin{align*}
+\mathrm{lper}_{\Prop}\,\eta\ p\ q &:= p \iff q \\
+\mathrm{lper}_{A \to \tau}\,\eta\ f\ g &:= \forall (v,w) \in \sem{A}^P\eta.\ \mathrm{lper}_\tau\,\eta\ (f\,v)\ (g\,w) \\
+\mathrm{lper}_{\tau \to \sigma}\,\eta\ f\ g &:= \forall x\, y.\ \mathrm{lper}_\tau\,\eta\ x\ y \Rightarrow \mathrm{lper}_\sigma\,\eta\ (f\,x)\ (g\,y)
+\end{align*}
+\end{definition}
+
+\begin{definition}[\coq{den}, \coq{holds}]
+$\sem{e}\,\eta\,\gamma\,\delta\,s \in \sem{s}$, for $\gamma$ a realizer substitution and $\delta$
+an assignment of kinded meanings to logical variables:
+\begin{align*}
+\sem{p} &:= \mathrm{cast}(\delta\, p) &
+\sem{e\, V} &:= \sem{e}\,(\er{V}[\gamma]) \\
+\sem{\lambda x{:}A.\, e} &:= v \mapsto \sem{e}(\gamma, x \mapsto v) &
+\sem{\lambda p{:}\tau.\, e} &:= x \mapsto \sem{e}(\delta, p \mapsto x) \\
+\sem{V =_A W} &:= \sem{A}^P\eta\ (\er{V}[\gamma])\ (\er{W}[\gamma]) &
+\sem{\varphi \Rightarrow \psi} &:= \sem{\varphi} \to \sem{\psi} \\
+\sem{\forall x{:}A.\, \varphi} &:= \forall v \in |\sem{A}^P\eta|.\ \sem{\varphi}(\gamma, x \mapsto v) &
+\sem{\forall p{:}\tau.\, \varphi} &:= \forall x.\ \mathrm{resp}\,x\,x \wedge \mathrm{lper}_\tau\,\eta\,x\,x \Rightarrow \sem{\varphi}(\delta, p \mapsto x) \\
+\sem{\forall X.\, \varphi} &:= \forall P : \mathrm{VPER}.\ \sem{\varphi}(\eta, X \mapsto P) &
+\sem{\forall \cX.\, \varphi} &:= \forall P : \mathrm{CPER}.\ \sem{\varphi}(\eta, \cX \mapsto P)
+\end{align*}
+\begin{align*}
+\sem{\Adm_{\cB,\cB'}(R)} :=\ & \{(m,m') \in |\sem{\cB}^P\eta| \times |\sem{\cB'}^P\eta| \mid
+  \sem{R}\,(\thunk\, m)\,(\thunk\, m')\} \\
+  & \text{is closed from } \sem{\cB}^P\eta \text{ to } \sem{\cB'}^P\eta
+\end{align*}
+A term used at the wrong kind gives the dummy. $\mathrm{holds}\,\eta\,\gamma\,\delta\,\varphi := \sem{\varphi}\,\eta\,\gamma\,\delta\,\Prop$.
+\end{definition}
+
+\begin{remark}
+Unlike the relational interpretation of types, the logic is interpreted over a single
+PER environment $\eta$: type quantifiers range over PERs, not relations. Relational
+reasoning is internal (\coq{relV}, \coq{relC}).
+\end{remark}
+
+\begin{lemma}[\coq{den\_ren}, \coq{den\_subst}, \coq{den\_kind}]
+$\sem{-}$ commutes with renaming and substitution, up to $\mathrm{resp}$, and a term means
+something only at its own kind.
+\end{lemma}
+
+\begin{theorem}[\coq{den\_lper}]
+If $\Theta;\Gamma;\Delta \ld e : \tau$, $(\gamma,\gamma')$ are related by the PERs of $\Gamma$ at
+$\eta$ (\coq{GrelP}) and $(\delta,\delta')$ by those of $\Delta$ (\coq{DrelP}), then
+$\mathrm{lper}_\tau\,\eta\,(\sem{e}\,\eta\,\gamma\,\delta)\,(\sem{e}\,\eta\,\gamma'\,\delta')$.
+\end{theorem}
+
+\begin{lemma}[\coq{holds\_PAnd}, \coq{holds\_PIff}, \coq{holds\_PFalse}, \coq{holds\_PExV}]
+The encodings of \S3 mean $\wedge$, $\iff$, $\mathit{False}$ and
+$\exists v \in |\sem{A}^P\eta|$.
+\end{lemma}
+
+\begin{definition}[\coq{srenv}]
+A syntactic relation environment $r$ (\S5.2) induces a model environment at
+$(\eta,\gamma,\delta)$: the two sides are $\eta$ substituted by $r_L$ and $r_R$, and each
+relation is $\sem{R_X}$ (on thunks for $\cX$) restricted to the two domains.
+$\mathrm{srenv}(\mathsf{id})$ is equivalent to $\mathrm{diag}(\eta)$ (\coq{srenv\_eqEnv}).
+\end{definition}
+
+\begin{theorem}[Agreement, \coq{agree}]
+If $\mathrm{srenv}(r)$ is well formed, then on the domains
+\begin{align*}
+\sem{\relV{A}{r}}\ v\ w &\iff (v,w) \in \sem{A}^R(\mathrm{srenv}\ r) \\
+\sem{\relC{\cB}{r}}\ (\thunk\, m)\ (\thunk\, m') &\iff (m,m') \in \sem{\cB}^R(\mathrm{srenv}\ r).
+\end{align*}
+\end{theorem}
+
+% ==========================================================================
+\section{Soundness}
+
+Source: \coq{codexClean/\allowbreak{}ScriptReplay/\allowbreak{}Soundness.v} (the native \coq{Soundness.v} has the same statements but is not on the path).
+
+\begin{definition}[\coq{valid}]
+\[
+\Gamma;\Delta;\Phi \models \varphi :\iff
+\forall \eta\,\gamma\,\delta.\ \delta \text{ well formed} \wedge \gamma \in |\sem{\Gamma}^P\eta| \wedge \delta \in |\mathrm{lper}_\Delta\,\eta| \wedge
+(\forall \psi \in \Phi.\ \mathrm{holds}\,\psi) \Rightarrow \mathrm{holds}\,\varphi
+\]
+\end{definition}
+
+\begin{lemma}[\coq{holds\_PEqC}]
+$\mathrm{holds}\,\eta\,\gamma\,\delta\,(M =_{\cB} N) \iff (\er{M}[\gamma], \er{N}[\gamma]) \in \sem{\cB}^P\eta$.
+\end{lemma}
+
+\begin{theorem}[Soundness, \coq{soundness}]
+If $\Gamma;\Delta;\Phi \pd \varphi$ then $\Gamma;\Delta;\Phi \models \varphi$.
+\end{theorem}
+
+\noindent The semantic fact behind each group of rules:
+\begin{center}
+\begin{tabular}{ll}
+Rules & Semantic fact \\ \hline
+Conv & $\sem{-}$ respects $\equiv$ (\coq{lconv\_holds}) \\
+$\forall$-elim & substitution (\coq{den\_inst\_vl}, \coq{\_vty}, \coq{\_cty}, \coq{\_ltm}) \\
+$\beta$, \textsc{Fix}, error & PERs are closed under expansion (\coq{per\_step}, \coq{per\_expand}) \\
+$\eta$, Cong, $\xi$ & extensionality of $\sem{-}^P$; \coq{fund\_comp} \\
+\textsc{IdExtV}, \textsc{IdExtC} & Theorem \coq{agree} at $\mathrm{srenv}(\mathsf{id}) \sim \mathrm{diag}(\eta)$ \\
+\textsc{AdmEq} & a computation PER is closed relative to itself (\coq{closedR\_per}) \\
+\textsc{FixInd} & closed relations contain $\fix$ (\coq{closedR\_fix\_approx}, unwinding) \\
+\textsc{CompRel} & Theorem \coq{agree}; semantic computation types are closed
+\end{tabular}
+\end{center}
+
+% ==========================================================================
+\section{Wrapped $\iff$ Literal}
+
+Source: \coq{codexClean/\allowbreak{}Roadmap.v}, \coq{codexClean/\allowbreak{}Bridge/\allowbreak{}} (\coq{Adapters}, \coq{OpenAdapters},
+\coq{Reentry}, \coq{Hoist}, \coq{CloseApply}, \coq{TTModel}, \coq{TTCompat}, \coq{TTSound},
+\coq{OpenCharacterization} and their imports), \coq{codexClean/\allowbreak{}Inclusion.v}, \coq{codexClean/\allowbreak{}ObserverModel.v}.
+
+\subsection{Statements}
+
+\begin{definition}[\coq{wrapped\_transfer}, \coq{literal\_conservativity}]
+For all $\Gamma$ of PL types, PL types $\cB$, and $\Gamma \vdash_\PL M, N : \cB$ with
+$\Gamma;\cdot;\cdot \pd M =_{\cB} N$:
+\begin{align*}
+\textit{wrapped:}\quad & \tr{\Gamma} \vdash_\FPL \W_{\Gamma\vdash\cB}(\tr{M}) \ctxeq \W_{\Gamma\vdash\cB}(\tr{N}) : \tr{\cB} \\
+\textit{literal:}\quad & \Gamma \vdash_\FPL M \ctxeq N : \cB
+\end{align*}
+In the literal statement $M$, $N$ are PL terms read as FPL terms (\coq{Inclusion.\allowbreak{}embed\_typed}).
+\end{definition}
+
+\subsection{Views and adapters}
+
+\begin{definition}[\coq{viewV}, \coq{viewC}, \coq{introV}, \coq{elimV}]
+A \emph{view} is a Boolean: the public view of a PL type is its translation,
+the literal view is the type itself.
+\[
+\mathrm{view}_{\mathit{true}}(A) := \tr{A} \qquad \mathrm{view}_{\mathit{false}}(A) := A
+\]
+At a value universal, $\mathrm{intro}_{\mathit{true}}(m) := \Lam X.\,\lambda\sigma{:}\Case\,X.\, m$ and
+$\mathrm{intro}_{\mathit{false}}(m) := \Lam X.\, m$; eliminating an explicit-case universal
+allocates, $\mathrm{elim}(m) := \new_X\,\sigma.\ m[X]\,\sigma$, otherwise
+$\mathrm{elim}(m) := m[X]$.
+\end{definition}
+
+\begin{definition}[\coq{adaptV}, \coq{adaptC}]
+Polarity-directed coercions from view $s$ to view $d$:
+\begin{align*}
+\mathrm{ad}^{s\to d}_{A \to \cB}(m) &:= \lambda x{:}\mathrm{view}_d(A).\
+  \mathrm{ad}^{d\to s}_A(x;\ y.\ \mathrm{ad}^{s\to d}_{\cB}(m\,y)) \\
+\mathrm{ad}^{s\to d}_{\forall X.\,\cB}(m) &:= \mathrm{intro}_d(\mathrm{ad}^{s\to d}_{\cB}(\mathrm{elim}(m))) \qquad
+\mathrm{ad}^{s\to d}_{\forall \cX.\,\cB}(m) := \Lam\cX.\ \mathrm{ad}^{s\to d}_{\cB}(m[\cX])
+\end{align*}
+products componentwise, $\U\cB$ under the thunk, identity elsewhere; values in
+continuation form as for $\W$. In particular $\mathrm{ad}^{\mathit{true}\to\mathit{true}} = \W$
+(\coq{old\_wrapper}).
+\end{definition}
+
+\begin{definition}[\coq{boundary\_program}, \coq{cross\_program}]
+$\mathrm{cross}^{s\to d}_{\Gamma\vdash\cB}(M)$ adapts the result from view $s$ to $d$ and
+each free variable $x{:}A \in \Gamma$ from $d$ to $s$. The boundary program at view $s$ is
+$\mathrm{cross}^{s\to\mathit{true}}$; at $s = \mathit{true}$ it is $\W_{\Gamma\vdash\cB}$
+(\coq{public\_program}).
+\end{definition}
+
+\subsection{A $\TT$-closed Iris relation}
+
+\begin{definition}[\coq{TT}, \coq{presentV}, \coq{presentK}, \coq{tC}, \coq{qC}]
+Over Iris ghost state holding the right program's allocated names, a bijection
+between left and right names, and a saved predicate for each related pair, computation types are interpreted by relations $K$ on
+pairs of argument spines, and
+\[
+\TT(K)\,M\,N := \Box\, \forall s\, t.\ K(s,t) \mathrel{-\!\!*} \mathrm{OE}(s[M], t[N])
+\]
+where $\mathrm{OE}(M, N)$ holds when every terminal of $M$ (under WP) is matched by a run of
+$N$, from the related right-hand name state, to the same observation
+(\coq{Observation.v}). A computation type
+variable ranges over relations on spines, so it can be instantiated with any
+computation type. The relation is parameterized by a view on each side (\coq{presentation}).
+$\mathrm{qC}\,\Gamma\,M\,N\,\cB$ is the open version over related substitutions.
+\end{definition}
+
+\begin{theorem}[\coq{TTSound}, \coq{open\_conversion}]
+Every typed FPL context preserves $\mathrm{qC}$; at $\Obs$ related programs have the same
+outcome. The adapters are related to the identity across views.
+\end{theorem}
+
+\subsection{The characterization}
+
+\begin{theorem}[\coq{wrapped\_is\_open\_boundary}]
+For $\Gamma \vdash_\PL M : \cB$:
+$\tr{\Gamma} \vdash_\FPL \mathrm{cross}^{\mathit{false}\to\mathit{true}}_{\Gamma\vdash\cB}(M) \ctxeq \W_{\Gamma\vdash\cB}(\tr{M}) : \tr{\cB}$.
+\end{theorem}
+
+\begin{definition}[\coq{hoisted}]
+Given a context $C$ at view $d$, the hoisted context at view $s$ abstracts the hole's
+free variables into one closure, installs it outside $C$, and reopens it at the hole
+under $\mathrm{cross}^{s\to d}$. Its closure type binds exactly the type variables
+captured by $C$ (\coq{Hoist.v}, \coq{CloseApply.v}).
+\end{definition}
+
+\begin{lemma}[\coq{hoisted\_typed}, \coq{reopened\_client}]
+The hoisted context is typed at view $s$, and
+$\mathrm{hoisted}(C)[M] \simeq C[\mathrm{cross}^{s\to d}(M)]$.
+\end{lemma}
+
+\begin{definition}[\coq{ObserverModel.client}]
+For a context $C$ from $\tr{\Gamma} \vdash \tr{\cB}$ to $\Obs$, $\mathrm{client}(C)$ is the
+hoisted context from the literal view to the public view.
+\end{definition}
+
+\begin{lemma}[\coq{client\_typed}, \coq{client\_observations}]
+$\mathrm{client}(C)$ is typed from $\Gamma \vdash \cB$ to $\Obs$, and for $\Gamma \vdash_\PL P : \cB$,
+$\mathrm{client}(C)[P] \simeq C[\W_{\Gamma\vdash\cB}(\tr{P})]$.
+\end{lemma}
+\begin{proof}
+\coq{reopened\_client} with \coq{wrapped\_is\_open\_boundary}.
+\end{proof}
+
+\begin{theorem}[\coq{cross\_congruence}]
+If $\mathrm{view}_s(\Gamma) \vdash_\FPL M \ctxeq N : \mathrm{view}_s(\cB)$ then
+$\mathrm{view}_d(\Gamma) \vdash_\FPL \mathrm{cross}^{s\to d}(M) \ctxeq \mathrm{cross}^{s\to d}(N) : \mathrm{view}_d(\cB)$.
+\end{theorem}
+
+\begin{definition}[\coq{reenter}]
+$\mathrm{re}_{\Gamma\vdash\cB} := \mathrm{cross}^{\mathit{true}\to\mathit{false}}_{\Gamma\vdash\cB}$
+takes terms at the public view back to the literal view. At a value universal it is
+$\mathrm{re}(t) = \Lam X.\ \new_X\,\sigma.\ t[X]\,\sigma$.
+\end{definition}
+
+\begin{lemma}[\coq{ordinary\_reentry}]
+For $\Gamma \vdash_\PL M : \cB$:
+$\Gamma \vdash_\FPL \mathrm{re}(\W_{\Gamma\vdash\cB}(\tr{M})) \ctxeq M : \cB$.
+\end{lemma}
+\begin{proof}[Proof idea]
+$\W$ ignores the case $\mathrm{re}$ allocates and allocates its own, and $\tr M$ never matches
+on a case it receives. The two sides differ only by allocations of names that are never
+inspected; they are related in the $\TT$ relation, whose name bijection need not cover
+those names.
+\end{proof}
+
+\begin{theorem}[\coq{wrapped\_iff\_literal}, \coq{roadmap\_iff\_conservativity}]
+For $\Gamma \vdash_\PL M, N : \cB$:
+\[
+\tr{\Gamma} \vdash_\FPL \W(\tr{M}) \ctxeq \W(\tr{N}) : \tr{\cB}
+\iff
+\Gamma \vdash_\FPL M \ctxeq N : \cB.
+\]
+Hence \textit{wrapped} $\iff$ \textit{literal}.
+\end{theorem}
+\begin{proof}
+($\Rightarrow$) $M \ctxeq \mathrm{re}(\W\tr M) \ctxeq \mathrm{re}(\W\tr N) \ctxeq N$ by
+\coq{ordinary\_reentry} and \coq{cross\_congruence}.
+($\Leftarrow$) \coq{wrapped\_is\_open\_boundary} and \coq{cross\_congruence} from the
+literal to the public view.
+\end{proof}
+
+% ==========================================================================
+\section{The Script-Replay Model}
+
+Source: \coq{codexClean/\allowbreak{}ScriptReplay/\allowbreak{}} (\coq{gen/UC\_syntax.v}, \coq{ControlOps.v},
+\coq{ControlTyped.v}, \coq{Effects.v}, and the copies \coq{Realizers.v} through \coq{Soundness.v}).
+
+\begin{remark}
+\coq{codexClean/\allowbreak{}ScriptReplay/\allowbreak{}} contains copies of \S7--9 built over the extended
+realizers below. Everything in \S7--9, including soundness of the PL logic, is checked
+for them.
+\end{remark}
+
+\subsection{Realizers with control and choice}
+
+\[
+m ::= \ldots \mid \kw{catch}\ x.\, m \mid \kw{abort}\ m \mid \kw{choose}(m, m)
+\]
+
+\begin{definition}[\coq{escape}, \coq{transfer}]
+For an argument stack $\kappa$,
+\[
+\mathrm{escape}(\kappa) := \thunk\,(\lambda x.\ \kw{abort}\ \kappa[\force\, x])
+\]
+\[
+\kappa[\kw{catch}\ x.\, m] \to \kappa[m[\mathrm{escape}(\kappa)/x]]
+\qquad
+\kappa[\kw{abort}\ m] \to m
+\]
+\end{definition}
+
+\begin{definition}[\coq{choose}, \coq{execution}, \coq{observes}]
+A \emph{script} $s$ is a finite list of bits. $\kappa[\kw{choose}(l, r)]$ steps to
+$\kappa[l]$ or $\kappa[r]$ according to the head of $s$, and consumes it. An execution
+interleaves pure steps, control transfers and choices.
+$\mathrm{observes}\ s\ m\ o$ iff $m$ runs under $s$ to the terminal $o$.
+\end{definition}
+
+\begin{definition}[$\simeq$ with scripts, \coq{obsEq}]
+Observable outcomes are now pairs (script, terminal):
+$m \simeq m'$ iff $\mathrm{observes}\ s\ m\ o \iff \mathrm{observes}\ s\ m'\ o$ for every
+script $s$ and observable terminal $o$. $(-)^\TT$, closedness and the PERs of \S7 are built
+on this $\simeq$.
+\end{definition}
+
+\begin{theorem}[\coq{unwind\_fix}, \coq{unwind\_fixN} (\coq{ScriptReplay/\allowbreak{}Unwind.v})]
+Unwinding (\S7.3) holds for executions with control and choice.
+\end{theorem}
+
+\subsection{Typed effects}
+
+\begin{definition}[\coq{escapeTy}, \coq{controlTy}, \coq{control}, \coq{chooseTy}, \coq{choice}]
+\begin{align*}
+\mathrm{Esc}(\cY) &:= \U(\forall \underline{Z}.\, \U\cY \to \underline{Z}) &
+\mathrm{controlTy} &:= \U(\forall \cY.\ \U(\mathrm{Esc}(\cY) \to \cY) \to \cY) \\
+\mathrm{control} &:= \thunk\,(\lambda f.\ \kw{catch}\ k.\ (\force\, f)\,k) &
+\mathrm{chooseTy} &:= \U(\forall \cY.\ \U\cY \to \U\cY \to \cY) \\
+\mathrm{choice} &:= \thunk\,(\lambda l.\,\lambda r.\ \kw{choose}(\force\,l, \force\,r))
+\end{align*}
+$\mathrm{effects}$ substitutes control and choice for the PL context
+$[\mathrm{controlTy}; \mathrm{chooseTy}]$.
+\end{definition}
+
+\begin{lemma}[\coq{control\_typed}, \coq{choice\_typed}, \coq{effects\_typed}]
+control and choice are in the PERs of their types at every $\eta$.
+\end{lemma}
+
+
+
+% ==========================================================================
+\section{Compiling FPL into the Model}
+
+Source: the following files in \coq{codexClean/\allowbreak{}ScriptReplay/\allowbreak{}}:
+\coq{Protocol}, \coq{Reading}, \coq{Dictionary}, \coq{Twin}, \coq{TwinMethods},
+\coq{CompilerParameters}, \coq{Encoding}, \coq{Focus}, \coq{Emission}, \coq{CaseTypes},
+\coq{RawTerms}, \coq{TypedInterface} and \coq{LiteralTransfer}.
+
+\subsection{Guards and labels}
+
+\begin{definition}[\coq{guard}, \coq{label}, \coq{wire}, \coq{scan}]
+$\mathrm{guard} := \U(\forall \cY.\, \U\cY \to \cY)$. The guard $\mathrm{label}(n)$ continues
+exactly when the script begins with $\mathrm{wire}(n) := 1^n0$, and otherwise loops.
+$\mathrm{scan}$ reads a unary numeral from the script and returns its label. Commands
+begin with $\mathrm{create} = 100$, $\mathrm{send} = 101$, $\mathrm{receive} = 110$.
+\end{definition}
+
+\begin{lemma}[\coq{scan\_typed}, \coq{matching}, \coq{mismatch}]
+$\mathrm{scan}$ is a PL computation of type $\F\,\mathrm{guard}$ in context $[\mathrm{chooseTy}]$.
+$\mathrm{label}(n)$ passes on script $\mathrm{wire}(n)$ and cannot pass on $\mathrm{wire}(j)$, $j \neq n$.
+\end{lemma}
+
+\subsection{The typed allocator}
+
+\begin{definition}[\coq{option\_of}, \coq{dictionary}, \coq{allocate}]
+\begin{align*}
+\mathrm{opt}(A) &:= \forall \underline{Z}.\ \U(A \to \underline{Z}) \to \U\underline{Z} \to \underline{Z} \\
+\mathrm{dict}(A, D) &:= \U(A \to \F D) \times \U(D \to \mathrm{opt}(A)) \\
+\mathrm{allocate}(D) &:= \U(\forall X.\ \F(\mathrm{dict}(X, D)))
+\end{align*}
+\end{definition}
+
+\begin{definition}[\coq{Twin.allocator}, \coq{actual}]
+$\mathrm{allocator}$ is a PL value of type $\mathrm{allocate}(\mathrm{guard})$ in context
+$[\mathrm{controlTy}; \mathrm{chooseTy}]$ (\coq{allocator\_typed}). Each invocation captures
+its continuation, reads a fresh label from the script, and returns an encoder/decoder
+pair. Its encoder and decoder read further commands from the script: a \emph{pull}
+installs an escape accepting $X$ on the next encoder; a \emph{push} installs a return
+closing over $X$ on the next decoder; each restart re-runs the creation continuation
+with a fresh label. $\mathrm{actual}$ is $\mathrm{allocator}$ under $\mathrm{effects}$.
+\end{definition}
+
+\begin{theorem}[\coq{actual\_typed}]
+$\mathrm{actual}$ is in the PER of $\mathrm{allocate}(\mathrm{guard})$ at every $\eta$.
+\end{theorem}
+
+\subsection{Emission}
+
+\begin{definition}[\coq{handleV}, \coq{handleC}]
+$\lceil \Case\,A \rceil := \mathrm{dict}(\lceil A \rceil, \mathrm{guard})$,
+$\lceil \OSum \rceil := \U(\F\,\mathrm{guard})$, homomorphic elsewhere. On PL types
+$\lceil - \rceil$ is the identity (\coq{source\_types}).
+\end{definition}
+
+\begin{definition}[\coq{packet}, \coq{inspect}, \coq{request}, \coq{fresh}]
+\begin{align*}
+\mathrm{packet}(s, x) &:= \thunk\,(\recP{s}{e}{d}{(\force\, e)\, x}) \\
+\mathrm{request}(s, p, m, n) &:= (\force\, p)\ (\thunk\,(\lambda g.\ \recP{s}{e}{d}{(\force\, d)\, g\, (\thunk\,\lambda x.\,m)\, (\thunk\, n)}))\\
+\mathrm{fresh}(m) &:= (\force\,\mathrm{actual})\,(\thunk\,(\lambda\sigma.\, m))
+\end{align*}
+An injected value is a suspended encoding that produces a guard; matching decodes that
+guard with the requesting case's decoder.
+\end{definition}
+
+\begin{definition}[\coq{emitV}, \coq{emitC}]
+$\mathrm{emit}$ is erasure (\S7.2) extended by
+\begin{align*}
+\mathrm{emit}(\inj_s V) &:= \mathrm{packet}(\mathrm{emit}\,s,\ \mathrm{emit}\,V) \\
+\mathrm{emit}(\new_A\,\sigma.\,M) &:= \mathrm{fresh}(\mathrm{emit}\,M) \\
+\mathrm{emit}(\recO{s}{V}{x.\,M}{N}) &:= \mathrm{request}(\mathrm{emit}\,s,\ \mathrm{emit}\,V,\ \mathrm{emit}\,M,\ \mathrm{emit}\,N)
+\end{align*}
+and a dummy for $\sigma_n$ (excluded by typing at the empty store). On PL terms $\mathrm{emit} = \er{-}$
+(\coq{source\_emission}).
+\end{definition}
+
+\subsection{The compiled relation}
+
+\begin{definition}[\coq{rawV}, \coq{rawC}, \coq{input}, \coq{output}]
+$\mathrm{raw}\,\Gamma\,X\,Y\,\cB$ iff $(X[\gamma], Y[\gamma']) \in \sem{\cB}^R\rho$ for every
+well-formed $\rho$ and $(\gamma,\gamma') \in \GR\sem{\Gamma}\rho$ (in the replay model).
+\[
+\mathrm{output}\ \Gamma\ \cB\ M\ N := \mathrm{raw}\ \lceil\Gamma\rceil\ (\mathrm{emit}\,M)\ (\mathrm{emit}\,N)\ \lceil\cB\rceil
+\]
+and likewise $\mathrm{input}$ on values.
+\end{definition}
+
+\begin{lemma}[\coq{c\_force}, \ldots, \coq{emit\_new}, \coq{emit\_inj}, \coq{emit\_match}, \coq{self}]
+$\mathrm{raw}$ is compatible with every realizer former and with $\mathrm{fresh}$,
+$\mathrm{packet}$, $\mathrm{request}$ (the latter using \coq{actual\_typed}). Hence every FPL
+term typed at the empty store is $\mathrm{output}$-related to itself.
+\end{lemma}
+
+\begin{definition}[\coq{contextC}, \coq{contextV}]
+Contexts are interpreted on realizers by structural recursion: $\mathrm{ctx}_C(p)$ puts
+the realizer $p$ in the hole of $C$ and compiles the rest as $\mathrm{emit}$ does (so $\new$,
+$\inj$, $\kw{rec}_\OSum$ become $\mathrm{fresh}$, $\mathrm{packet}$, $\mathrm{request}$).
+\end{definition}
+
+\begin{lemma}[\coq{interpret\_plug}]
+$\mathrm{emit}(C[M]) = \mathrm{ctx}_C(\mathrm{emit}\,M)$.
+\end{lemma}
+
+\begin{theorem}[\coq{contexts}, \coq{model\_pair}, \coq{ground\_tests}]
+\begin{enumerate}
+\item If $\mathrm{raw}\ \lceil\Gamma\rceil\ p\ q\ \lceil\cB\rceil$ and $C$ is a typed FPL context from
+  $\Gamma \vdash \cB$ to $\Delta \vdash \underline{A}$, then
+  $\mathrm{raw}\ \lceil\Delta\rceil\ (\mathrm{ctx}_C\,p)\ (\mathrm{ctx}_C\,q)\ \lceil\underline{A}\rceil$.
+  This holds for arbitrary related realizers, not only compiled terms.
+\item If $\Gamma \vdash_\PL N : \cB$ and $\Gamma;\cdot;\cdot \models M =_{\cB} N$ in the replay model,
+  then $\mathrm{raw}\ \Gamma\ \er{M}\ \er{N}\ \cB$.
+\item If $\mathrm{raw}\ \cdot\ p\ q\ \Obs$, then for every script $s$ and observation $o$,
+  $\mathrm{observes}\ s\ p\ o \iff \mathrm{observes}\ s\ q\ o$.
+\end{enumerate}
+\end{theorem}
+
+% ==========================================================================
+\section{Native Schedules}
+
+Source: \coq{codexClean/\allowbreak{}Logic/\allowbreak{}Pull/\allowbreak{}} (\coq{Addresses}, \coq{Machine}, \coq{Bidirectional},
+\coq{Charts}, \coq{Routing}, \coq{Traces}, \coq{Completeness} and their imports in
+\coq{Logic/\allowbreak{}State}, \coq{Logic/\allowbreak{}Worlds}),
+\coq{codexClean/\allowbreak{}Abstraction/\allowbreak{}Conservativity/\allowbreak{}TwinCommands.v}.
+
+\subsection{Logical and physical names}
+
+\begin{definition}[\coq{physical}, \coq{logical} (\coq{Addresses.v}), \coq{erase}]
+A physical name pairs a logical name with a serial number by Cantor pairing:
+$\mathrm{physical}(i, k) := \langle i, k\rangle$, $\mathrm{logical}(\langle i,k\rangle) := i$.
+$\mathrm{erase}(M) := M\langle \mathrm{logical} \rangle$.
+\end{definition}
+
+\begin{definition}[\coq{creation}, \coq{inspection}]
+A creation records a clock, the heap before it, an evaluation stack, the payload type
+and the body: $\mathrm{create}(c) := \mathrm{stack}[\new_A\,\sigma.\,\mathit{body}]$ and
+$\mathrm{give}(c, p) := \mathrm{stack}[\mathit{body}[\sigma_p/\sigma]]$. An inspection records
+a clock, heap, stack, receiver, sender, payload and both branches:
+$\mathrm{cast}(t) := \mathrm{stack}[\recO{\sigma_r}{\inj_{\sigma_s} v}{x.\,M}{N}]$ and
+$\mathrm{resume}(t, x) := \mathrm{stack}[M[x]]$.
+\end{definition}
+
+\subsection{The bidirectional machine}
+
+\begin{definition}[\coq{Bidirectional.state}, \coq{interaction}, \coq{dialogue}, \coq{move}, \coq{run}, \coq{start}]
+A state has a registry (physical names $\mapsto$ creation and a ticket: idle, waiting at
+an inspection, or carrying one), a clock counting inspections, a heap and a program.
+$\mathrm{start}(m)$ is the empty state on $m$.
+$\mathrm{interaction}(st, op, st', G)$ gives a successor, the command it issues (none for
+internal steps) and an \emph{authorization} proposition $G$:
+\begin{itemize}
+\item \emph{internal}: an ordinary step that is not an inspection; no command; $G$ trivial;
+\item \emph{generate}: perform $\new$ and register the name as idle; $\mathrm{create}(p)$;
+\item \emph{miss}: an inspection whose receiver and sender differ logically takes the
+  failure branch; $\mathrm{miss}(s,r)$;
+\item \emph{pull} / \emph{push}: at an inspection, rewind to the creation of the receiver
+  (resp.\ sender) and allocate a new physical copy, armed as waiting (resp.\ carrying);
+  $\mathrm{pull}(s,r,p)$ / $\mathrm{push}(s,p)$;
+\item \emph{take} / \emph{deliver}: at the same inspection ordinal as an armed cell,
+  resume the waiting inspection with this payload (resp.\ this inspection with the
+  carried payload); $\mathrm{take}(s)$ / $\mathrm{deliver}(s,r)$.
+\end{itemize}
+For the non-internal steps $G$ states the side condition on the names involved (the
+name is fresh, the names differ logically, the ordinals agree).
+\begin{align*}
+\mathrm{dialogue}(st, op, st') &:= \exists G.\ \mathrm{interaction}(st, op, st', G) \\
+\mathrm{move}(st, st') &:= \exists op\, G.\ \mathrm{interaction}(st, op, st', G) \wedge G
+\end{align*}
+$\mathrm{run}$ is the reflexive--transitive closure of $\mathrm{move}$.
+\end{definition}
+
+\begin{theorem}[\coq{reflects}]
+If $\mathrm{run}(\mathrm{start}\,m, st)$ and $st$'s program is the observation $o$, then
+$\mathrm{erase}(m)$ reaches $o$.
+\end{theorem}
+
+\begin{theorem}[Completeness, \coq{complete}, \coq{observation\_iff\_schedule}]
+If $\cdot \mid \cdot \vdash_\FPL m : \Obs$ and $m$ reaches $o$, then some run from
+$\mathrm{start}(m)$ ends with program $o$.
+\end{theorem}
+\begin{proof}[Proof idea]
+A native run (\coq{Nominal/\allowbreak{}Replay.v}) is presented as a chart of points and actions
+(\coq{Charts.v}, \coq{Logic/\allowbreak{}State/\allowbreak{}NativeCharts.v}). \coq{Routing.v} traces every live
+name at a point back to an ancestor and maintains an archive of registered creations;
+the bidirectional run is built by induction along the chart, rewinding to an archived
+creation whenever a pull or push is needed (\coq{advance}, \coq{single\_step}).
+\end{proof}
+
+\subsection{Public commands and certified scripts}
+
+\begin{definition}[\coq{packet}, \coq{bits}, \coq{encode}]
+Commands: $\mathrm{create}(p)$, $\mathrm{miss}(s,r)$, $\mathrm{pull}(s,r,p)$, $\mathrm{push}(s,p)$,
+$\mathrm{take}(s)$, $\mathrm{deliver}(s,r)$. Each has a bit encoding built from the command
+prefixes and $\mathrm{wire}$; $\mathrm{encode}$ concatenates them.
+\end{definition}
+
+\begin{definition}[\coq{plays}]
+$\mathrm{plays}(st, w, z, \mathit{rest})$ follows authorized dialogue steps issuing the commands of $w$.
+\end{definition}
+
+\begin{definition}[\coq{project}, \coq{protocol}, \coq{certified}]
+The public projection of a state keeps the clock, the heap size, and for each physical
+name its birth point and arming mark. $\mathrm{protocol}$ checks a command against this
+public control state; $\mathrm{certified}(w)$ iff $w$ is accepted from the initial control.
+Certification depends on the command list alone.
+\end{definition}
+
+\begin{lemma}[\coq{public\_authorization}]
+For an interaction step from a state with distinct keys, the public protocol accepts its
+command, with the projected successor, iff its authorization holds.
+\end{lemma}
+
+\begin{theorem}[\coq{schedule\_has\_script}, \coq{native\_dialogue}, \coq{native\_iff\_public\_dialogue}]
+Every run from $\mathrm{start}(m)$ is played by a certified command list; conversely a
+certified play ending in $o$ gives a native observation. Hence for typed $m$:
+\[
+m \Downarrow o \iff \exists w\, z.\ \mathrm{certified}(w) \wedge \mathrm{plays}(\mathrm{start}\,m, w, z, []) \wedge \mathrm{program}(z) = o.
+\]
+\end{theorem}
+
+
+% ==========================================================================
+\section{The Observer Model and the Proof}
+
+Source: \coq{codexClean/\allowbreak{}ScriptReplay/\allowbreak{}TwinRealization.v}, \coq{TwinAdequacy.v} (and the
+other \coq{Twin*} simulation files),
+\coq{codexClean/\allowbreak{}Abstraction/\allowbreak{}Conservativity/\allowbreak{}Link.v},
+\coq{codexClean/\allowbreak{}ObservationTests.v}, \coq{ObserverModel.v}, \coq{Main.v}.
+
+\subsection{Realization and reflection}
+
+\begin{theorem}[Realization, \coq{realize}]
+If $\cdot \mid \cdot \vdash_\FPL m : \Obs$, $\mathrm{certified}(w)$ and
+$\mathrm{plays}(\mathrm{start}\,m, w, z, [])$ with $\mathrm{program}(z) = o$, then
+$\mathrm{observes}\ (\mathrm{encode}\,w)\ (\mathrm{emit}\,m)\ o$.
+\end{theorem}
+
+\begin{theorem}[Reflection, \coq{reflect}]
+Suppose $\cdot \mid \cdot \vdash_\FPL m : \Obs$ and $\mathrm{certified}(w)$. If
+$\mathrm{observes}\ (\mathrm{encode}\,w)\ (\mathrm{emit}\,m)\ o$, then for some $z$ and $\mathit{rest}$,
+$\mathrm{plays}(\mathrm{start}\,m, w, z, \mathit{rest})$ and $\mathrm{program}(z) = o$.
+\end{theorem}
+
+\subsection{Tests}
+
+\begin{definition}[\coq{certificate}, \coq{run\_test}, \coq{test} (\coq{Link.v})]
+A certificate is a certified command list $w$.
+$\mathrm{run\_test}(w, p, o) := \mathrm{observes}\ (\mathrm{encode}\,w)\ p\ o$ for a realizer $p$, and
+$\mathrm{test}(w, P, o) := \mathrm{run\_test}(w, \mathrm{emit}\,P, o)$ for an FPL program $P$.
+\end{definition}
+
+\begin{definition}[\coq{adequate} (\coq{ObservationTests.v})]
+A family of tests is adequate when, for every $\cdot \mid \cdot \vdash_\FPL P : \Obs$ and $o$,
+$P \Downarrow o \iff \exists i.\ \mathrm{test}(i, P, o)$.
+\end{definition}
+
+\begin{lemma}[\coq{halt\_is\_boolean}, \coq{observations\_determine\_outcome}]
+Typed programs of type $\Obs$ that reach the same observations have the same outcome.
+\end{lemma}
+
+\begin{theorem}[\coq{ObserverModel.ground\_characterization}]
+The tests of \coq{Link.v} are adequate.
+\end{theorem}
+\begin{proof}
+($\Rightarrow$) \coq{native\_iff\_public\_dialogue} gives a certified play, then \coq{realize}.
+($\Leftarrow$) \coq{reflect}, then \coq{native\_dialogue}.
+\end{proof}
+
+\subsection{The observer}
+
+\begin{definition}[\coq{experiment}, \coq{observer}]
+For a context $C$ from $\tr{\Gamma} \vdash \tr{\cB}$ to $\Obs$, a certificate $i$ and a
+realizer $p$:
+\[
+\mathrm{experiment}(C, i, p, o) := \mathrm{run\_test}(i,\ \mathrm{ctx}_{\mathrm{client}(C)}(p),\ o)
+\qquad
+\mathcal{O}(C, p, o) := \exists i.\ \mathrm{experiment}(C, i, p, o).
+\]
+\end{definition}
+
+\begin{theorem}[Observer adequacy, \coq{observer\_adequacy}]
+For $\Gamma \vdash_\PL M : \cB$ and $C$ as above:
+$C[\W_{\Gamma\vdash\cB}(\tr{M})] \Downarrow o \iff \mathcal{O}(C, \er{M}, o)$.
+\end{theorem}
+\begin{proof}
+\coq{client\_observations}; the ground characterization at the program
+$\mathrm{client}(C)[M]$; then \coq{interpret\_plug} and \coq{source\_emission}
+($\mathrm{emit}\,M = \er{M}$ for PL terms).
+\end{proof}
+
+\begin{theorem}[Observer extensionality, \coq{experiment\_extensional}, \coq{observer\_extensional}]
+If $\mathrm{raw}\ \Gamma\ p\ q\ \cB$, then
+$\mathrm{experiment}(C, i, p, o) \iff \mathrm{experiment}(C, i, q, o)$ for each fixed certificate $i$,
+hence $\mathcal{O}(C, p, o) \iff \mathcal{O}(C, q, o)$.
+\end{theorem}
+\begin{proof}
+\coq{contexts} at $\mathrm{client}(C)$, then \coq{ground\_tests}.
+\end{proof}
+
+
+\subsection{The proof}
+
+\begin{theorem}[\coq{model\_wrapping}]
+If $\Gamma \vdash_\PL M, N : \cB$ and $\Gamma;\cdot;\cdot \models M =_{\cB} N$ in the replay model, then
+$\tr{\Gamma} \vdash_\FPL \W(\tr{M}) \ctxeq \W(\tr{N}) : \tr{\cB}$.
+\end{theorem}
+\begin{proof}
+Both wrapped terms are typed (\coq{trW\_typed}). Fix a context $C$. By the lemma
+\coq{observations\_determine\_outcome}, it suffices that the programs $C[\W(\tr M)]$ and
+$C[\W(\tr N)]$ reach the same observations:
+\begin{align*}
+C[\W(\tr M)] \Downarrow o
+&\iff \mathcal{O}(C, \er{M}, o) && \text{(adequacy)}\\
+&\iff \mathcal{O}(C, \er{N}, o) && \text{(extensionality)}\\
+&\iff C[\W(\tr N)] \Downarrow o && \text{(adequacy)},
+\end{align*}
+where the middle step uses \coq{model\_pair}.
+\end{proof}
+
+\begin{theorem}[\coq{Main.wrapped}, \coq{Main.literal}]
+The theorem of \S0 holds: soundness of the PL logic in the replay model
+(\coq{ScriptReplay.\allowbreak{}Soundness.\allowbreak{}soundness}) followed by \coq{model\_wrapping}.
+Literal conservativity follows by \coq{roadmap\_iff\_conservativity}.
+\end{theorem}
+
+\begin{remark}
+\coq{Main.v} ends with \coq{Print Assumptions} for \coq{model\_wrapping} and \coq{wrapped}.
+This document was checked against the definitions and statements in the sources; the
+build (\coq{check.py}) was not re-run. An earlier informal writeup is in
+\coq{codexClean/\allowbreak{}Notes/\allowbreak{}PL-FPL.tex}.
+\end{remark}
+
+\end{document}

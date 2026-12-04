@@ -1,0 +1,712 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.86in,top=0.76in,bottom=0.78in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[cmex10]{amsmath}
+\usepackage{amssymb,mathtools,xcolor,hyperref}
+\definecolor{ink}{HTML}{234659}
+\hypersetup{colorlinks=true,linkcolor=ink,urlcolor=ink,pdftitle={PL and FPL: Languages, deduction, and proof translation}}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt plus 1pt}
+\setlength{\abovedisplayskip}{7pt plus 2pt}\setlength{\belowdisplayskip}{7pt plus 2pt}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\newcommand{\PL}{\mathsf{PL}}\newcommand{\FPL}{\mathsf{FPL}}
+\newcommand{\Boo}{\mathbb{B}}\newcommand{\Obs}{\mathsf{Obs}}
+\newcommand{\Case}{\mathsf{Case}}\newcommand{\OS}{\mathsf{OSum}}
+\newcommand{\thk}{\mathsf{thunk}\,}\newcommand{\frc}{\mathsf{force}\,}
+\newcommand{\tru}{\mathsf{true}}\newcommand{\fls}{\mathsf{false}}
+\newcommand{\vty}{\mathsf{VType}}\newcommand{\cty}{\mathsf{CType}}
+\newcommand{\rulef}[3]{\frac{\displaystyle #2}{\displaystyle #3}\;{\scriptstyle\textnormal{#1}}}
+\newcommand{\vv}[1]{\vdash_{\!v}#1}\newcommand{\cc}[1]{\vdash_{\!c}#1}
+\newcommand{\newk}[3]{\nu #1\!:\!\Case\,#2.\,#3}
+\newcommand{\inj}[2]{\mathsf{inj}_{#1}\,#2}
+\newcommand{\matchk}[4]{\mathsf{match}_{#1}\,#2\,\{#3\mid #4\}}
+\newcommand{\ret}{\mathsf{ret}\,}\newcommand{\Pub}{\mathsf{publish}}
+\newcommand{\lit}{\mathrm{o}}\newcommand{\key}{\mathrm{k}}
+\newcommand{\adp}[2]{a^{#1\to #2}}
+\newcommand{\srcfile}[1]{{\small\textrm{\detokenize{#1}}}}
+\DeclareFontShape{T1}{lmr}{m}{n}{<-> ec-lmr10}{}
+\DeclareFontShape{OMX}{cmex}{m}{n}{<-> cmex10}{}
+\begin{document}
+{\LARGE\bfseries PL and FPL}\\[4pt]
+{\large Languages, deduction, and the translation of proofs}
+
+Write \(L_{\PL},L_{\FPL}\) for the two programming languages and
+\(\PL,\FPL\) for their deductive systems. Let \(M,N:B\) have free value variables
+\(\Gamma\). In the following statements the logical context and hypotheses are empty, and $\Gamma$, $B$, $M$ and $N$ are well formed in PL.
+\[
+\begin{array}{rcl}
+\Gamma\vdash_{\PL} M =_B N
+&\Longrightarrow& \widehat\Gamma\vdash_{\FPL}
+          \Pub_{\Gamma,B}(M)=_{\widehat B}\Pub_{\Gamma,B}(N),\\
+\Gamma\vdash_{\PL} M =_B N
+&\Longrightarrow& \widehat\Gamma\vdash_{L_{\FPL}}
+          W_{\Gamma,B}(\widehat M)\cong_{\rm ctx}W_{\Gamma,B}(\widehat N):\widehat B .
+\end{array}
+\]
+The first conclusion is a formal deduction. The second quantifies over executing clients.
+Sections~\ref{sec:presentations}--\ref{sec:publish} define the endpoints and the conversion between interfaces.
+Named variables below stand for the development's capture-avoiding de Bruijn syntax.
+
+\section{Types and contexts}\label{sec:types}
+\(A,A'\) range over value types, \(B,D\) over computation types.
+\(X\) is a value-type variable and \(Q\) a computation-type variable.
+A type context \(\Xi\) records their sorts. In Rocq the two sorts have separate indices;
+\(\Xi\) makes their scope explicit here. A program context \(\Gamma\) contains
+bindings \(x:A\). A store typing \(\Sigma\) lists the payload type of each allocated name.
+Closed programs begin in the empty store.
+
+\[
+\begin{array}{rcl}
+ A &::=& X\mid\Boo\mid A\times A'\mid U B \qquad\text{(both languages)}\\
+   &&{}\mid\Case\,A\mid\OS\qquad\text{(FPL only)}\\
+ B &::=& Q\mid\Obs\mid A\to B\mid\forall X.B\mid\forall Q.B .
+\end{array}
+\]
+Write \(A:\vty\), \(B:\cty\) for formation in \(\Xi\). In each quantified rule the
+premise extends \(\Xi\) by the displayed fresh type variable.
+\begin{gather*}
+\rulef{var-V}{X:\vty\in\Xi}{X:\vty}\qquad
+\rulef{var-C}{Q:\cty\in\Xi}{Q:\cty}\qquad
+\rulef{Bool}{}{\Boo:\vty}\qquad \rulef{Obs}{}{\Obs:\cty}\\[5pt]
+\rulef{prod}{A:\vty\quad A':\vty}{A\times A':\vty}\qquad
+\rulef{thunk type}{B:\cty}{U B:\vty}\qquad
+\rulef{arrow}{A:\vty\quad B:\cty}{A\to B:\cty}\\[5pt]
+\rulef{all-V}{\Xi,X:\vty\vdash B:\cty}{\forall X.B:\cty}\qquad
+\rulef{all-C}{\Xi,Q:\cty\vdash B:\cty}{\forall Q.B:\cty}\\[5pt]
+\rulef{case type, FPL}{A:\vty}{\Case\, A:\vty}\qquad
+\rulef{open sum, FPL}{}{\OS:\vty}.
+\end{gather*}
+The empty value context is well formed. Extend a well-formed \(\Gamma\) by
+\(x:A\) whenever \(A:\vty\) and \(x\) is fresh. The same formation premise
+allows \(\Sigma\) to grow by one payload type.
+\newpage
+\section{Program introduction and elimination}\label{sec:terms}
+The judgments are \(\Xi;\Sigma;\Gamma\vv{V:A}\) and
+\(\Xi;\Sigma;\Gamma\cc{M:B}\). Common contexts are suppressed; an explicit
+\(x:A\) or \(X:\vty\) to the left of a turnstile extends the ambient context.
+All type annotations have the indicated sort in the current language.
+The conclusions of the following rules give the complete term grammar.
+
+\textbf{Variables, Booleans, and pairs.}
+\begin{gather*}
+\rulef{var}{x:A\in\Gamma}{\vv{x:A}}\qquad
+\rulef{true}{}{\vv{\tru:\Boo}}\qquad\rulef{false}{}{\vv{\fls:\Boo}}\\[4pt]
+\rulef{Bool-E}{\vv{v:\Boo}\quad\cc{m:B}\quad\cc{n:B}}
+  {\cc{\mathsf{if}\ v\ \mathsf{then}\ m\ \mathsf{else}\ n:B}}\\[4pt]
+\rulef{pair-I}{\vv{v:A}\quad\vv{w:A'}}{\vv{(v,w):A\times A'}}\qquad
+\rulef{pair-E}{\vv{v:A\times A'}\quad x:A,y:A'\cc{m:B}}
+ {\cc{\mathsf{split}\ v\ \mathsf{as}\ (x,y)\ \mathsf{in}\ m:B}} .
+\end{gather*}
+
+\textbf{Thunks, functions, and the two universal types.}
+\begin{gather*}
+\rulef{\(U\)-I}{\cc{m:B}}{\vv{\thk m:U B}}\qquad
+\rulef{\(U\)-E}{\vv{v:U B}}{\cc{\frc v:B}}\\[4pt]
+\rulef{\(\to\)-I}{x:A\cc{m:B}}{\cc{\lambda x:A.m:A\to B}}\qquad
+\rulef{\(\to\)-E}{\cc{m:A\to B}\quad\vv{v:A}}{\cc{m\,v:B}}\\[4pt]
+\rulef{\(\forall_v\)-I}{X:\vty\cc{m:B}}{\cc{\Lambda X.m:\forall X.B}}\qquad
+\rulef{\(\forall_v\)-E}{\cc{m:\forall X.B}\quad A:\vty}{\cc{m[A]:B[A/X]}}\\[4pt]
+\rulef{\(\forall_c\)-I}{Q:\cty\cc{m:B}}{\cc{\Lambda Q.m:\forall Q.B}}\qquad
+\rulef{\(\forall_c\)-E}{\cc{m:\forall Q.B}\quad D:\cty}{\cc{m[D]:B[D/Q]}} .
+\end{gather*}
+A type abstraction weakens both \(\Gamma\) and \(\Sigma\) into the extended type context.
+
+\textbf{Observations, error, and recursion.}
+\[
+\rulef{halt}{\vv{b:\Boo}}{\cc{\mathsf{halt}\ b:\Obs}}\qquad
+\rulef{error}{B:\cty}{\cc{\mho:B}}\qquad
+\rulef{fix}{x:U B\cc{m:B}}{\cc{\mathsf{fix}_B\,x.m:B}} .
+\]
+An observation has no program eliminator. Unfolding the fixpoint replaces \(x\) by
+the thunk of the fixpoint itself.
+
+\textbf{FPL names and open sums.}
+\begin{gather*}
+\rulef{name}{\Sigma(i)=A}{\vv{\sigma_i:\Case\,A}}\qquad
+\rulef{fresh}{s:\Case\,A\cc{m:B}}{\cc{\newk{s}{A}{m}:B}}\\[4pt]
+\rulef{sum-I}{\vv{s:\Case\,A}\quad\vv{v:A}}{\vv{\inj{s}{v}:\OS}}\\[4pt]
+\rulef{sum-E}{\vv{s:\Case\,A}\quad\vv{u:\OS}\quad x:A\cc{m:B}\quad\cc{n:B}}
+ {\cc{\matchk{s}{u}{x.m}{n}:B}} .
+\end{gather*}
+The comparison is between the names. Success binds the payload at \(A\).
+A different name can have the same payload type and still take the failure branch.
+\newpage
+\section{Evaluation and observation}\label{sec:evaluation}
+An evaluation state is \(\langle\Sigma,m\rangle\).
+In the following reductions an unchanged store is suppressed.
+\[
+\begin{aligned}
+\frc(\thk m)&\longrightarrow m &
+(\lambda x:A.m)\,v&\longrightarrow m[v/x]\\
+(\Lambda X.m)[A]&\longrightarrow m[A/X] &
+(\Lambda Q.m)[D]&\longrightarrow m[D/Q]\\
+\mathsf{if}\ \tru\ \mathsf{then}\ m\ \mathsf{else}\ n&\longrightarrow m &
+\mathsf{if}\ \fls\ \mathsf{then}\ m\ \mathsf{else}\ n&\longrightarrow n\\
+\mathsf{split}\ (v,w)\ \mathsf{as}\ (x,y)\ \mathsf{in}\ m
+  &\longrightarrow m[v/x,w/y] \\
+\mathsf{fix}_B\,x.m&\longrightarrow m[\thk(\mathsf{fix}_B\,x.m)/x].
+\end{aligned}
+\]
+Error propagates through a value application or either type application.
+These three application positions are exactly the strict evaluation frames.
+The FPL reductions for names are
+\[
+\begin{aligned}
+\langle\Sigma,\newk{s}{A}{m}\rangle
+  &\longrightarrow\langle\Sigma\cdot A,m[\sigma_{|\Sigma|}/s]\rangle,\\
+\matchk{\sigma_i}{(\inj{\sigma_i}{v})}{x.m}{n}
+  &\longrightarrow m[v/x],\\
+\matchk{\sigma_i}{(\inj{\sigma_j}{v})}{x.m}{n}
+  &\longrightarrow n \qquad (i\ne j).
+\end{aligned}
+\]
+For closed \(P:\Obs\), \(P\Downarrow o\) means that reduction from the empty store
+reaches \(o\) in some final store. The possible finite outcomes are
+\(\mathsf{halt}\,\tru,\mathsf{halt}\,\fls,\mho\). A closing context
+\(C:(\Gamma,B)\to\Obs\) is a typed one-hole \emph{program} context; its hole may occur under binders.
+For well-typed \(m,n\), contextual equivalence means
+\[
+ \Gamma\vdash_{L} m\cong_{\rm ctx}n:B
+ \quad\Longleftrightarrow\quad
+ \forall C:(\Gamma,B)\to\Obs\text{ in }L.\ \forall o.\
+           C[m]\Downarrow o\ \longleftrightarrow\ C[n]\Downarrow o .
+\]
+
+\textbf{Returning values.} Both languages encode
+\(F A := \forall Q.U(A\to Q)\to Q\). This computation type is used by the
+publication operation below.
+\[
+\begin{aligned}
+\ret v &:= \Lambda Q.\lambda k:U(A\to Q).(\frc k)\,v,\\
+(x\leftarrow m\,;\,n) &:= m[B](\thk(\lambda x:A.n)),\\
+\mathsf{new}_A &: F(\Case\,A),&
+\mathsf{new}_A &:= \Lambda Q.\lambda k.\newk{s}{A}{(\frc k)\,s}.
+\end{aligned}
+\]
+The last line is the prelim's first-class allocator, expressed by the native binder.
+
+\textbf{Reading the prelim alongside the code.} The note follows the Rocq calculus used
+by the translation theorem. The prelim's object-language figures also give \(0\)
+(with \(\mathsf{absurd}:0\to B\)), \(\mathbb N\) with its iterator, and numeric halts.
+They present error at \(F0\) and recursion as a polymorphic constant.
+Rocq uses Boolean halts, typed error, and the scoped fixpoint above. The prelim
+writes a computation stoup for strict term and relation formation. Rocq's program
+judgment has only value variables; its assertion syntax and admissibility rules are
+given next. The prelim's separate introductory source language is another calculus.
+\newpage
+\section{The two deductive systems}\label{sec:logical-rules}
+
+\begingroup
+\newcommand{\lrP}{\mathsf{Prop}}
+\newcommand{\lrV}{\operatorname{Rel}_{v}}
+\newcommand{\lrC}{\operatorname{Rel}_{c}}
+\newcommand{\lrA}{\operatorname{Adm}}
+\newcommand{\lrCR}{\operatorname{CompRel}}
+\newcommand{\lrE}{\mathsf{err}}
+\newcommand{\lrTh}{\mathsf{thunk}\,}
+\newcommand{\lrFo}{\mathsf{force}\,}
+\newcommand{\lrF}{\Gamma;\Delta\vdash_{\!L}}
+\newcommand{\lrD}{\Gamma;\Delta\mid\Phi\vdash_{\!L}}
+\newcommand{\lrnew}[2]{\nu #1.\,#2}
+\newcommand{\lrMatch}[4]{\mathsf{match}_{#1}(#2;\,#3;\,#4)}
+\newcommand{\lrVX}[2]{\mathcal V_{#1}[#2]}
+\newcommand{\lrCX}[2]{\mathcal C_{#1}[#2]}
+
+Here $L$ is either the current PL calculus or the archived FPL calculus.
+The judgment $\lrF e:\tau$ forms a logical expression. The judgment
+$\lrD\phi$ derives a proposition. The value context is $\Gamma$,
+the logical-variable context is $\Delta$, and $\Phi$ is a list of
+assumed propositions. We write rules for well-formed sequents in named
+variables. Weakening under a fresh binder is implicit. The Rocq constructors
+record the corresponding shifts explicitly. The general transfer theorem
+uses $\Delta=\Phi=\varnothing$ and admits free program variables in $\Gamma$.
+
+\subsection{What propositions can say}
+
+Logical types are generated by
+\[
+ \tau,\sigma ::= \lrP \mid A\to\tau \mid \tau\to\sigma .
+\]
+The first arrow accepts a program value of value type $A$. The second
+accepts a logical expression. Write $\lrV(A,A')=A\to A'\to\lrP$
+and $\lrC(B,B')=\lrV(U B,U B')$. For $R:\lrC(B,B')$ and computations
+$M:B$, $N:B'$, write
+\[
+ R^c(M,N):=R(\lrTh M,\lrTh N),
+ \qquad M=_B N\;:=\;(\lrTh M)=_{U B}(\lrTh N).
+\]
+The equality symbol inside the logic denotes an object-language proposition.
+
+Suppress the common context in the following formation rules. Write
+$e:\tau$ for logical formation and $V:A$ for program typing in $L$.
+A judgment below a displayed binder uses the extended context.
+\begin{gather*}
+ \frac{p:\tau\in\Delta}{p:\tau}
+ \qquad
+ \frac{[x:A]\quad e:\tau}{\lambda x:A.e:A\to\tau}
+ \qquad
+ \frac{e:A\to\tau\quad V:A}{e\,V:\tau}
+ \\[3pt]
+ \frac{[p:\tau]\quad e:\sigma}{\lambda p:\tau.e:\tau\to\sigma}
+ \qquad
+ \frac{e:\tau\to\sigma\quad d:\tau}{e\,d:\sigma}
+ \qquad
+ \frac{V:A\quad W:A}{(V=_A W):\lrP}
+ \\[3pt]
+ \frac{\phi:\lrP\quad\psi:\lrP}{(\phi\Rightarrow\psi):\lrP}
+ \qquad
+ \frac{[z:S]\quad\phi:\lrP}{(\forall z:S.\,\phi):\lrP}
+ \qquad
+ \frac{R:\lrC(B,B')}{\lrA_{B,B'}(R):\lrP}.
+\end{gather*}
+There are four choices for the universal binder: a value $x:A$, a logical
+variable $p:\tau$, a value type $X$, or a computation type $Q$ (also written $\underline X$).
+The first two extend $\Gamma$ and $\Delta$ respectively. A type binder
+permits the fresh type variable in its body. PL requires the admitted
+program types to be PL types, including the program types embedded in logical
+domains. In FPL, $\mathsf{Case}\,A$ and $\mathsf{OSum}$ are available, and
+there is one additional formation rule
+\[
+ \frac{R:\lrV(A,A')}{\mathsf{RCase}(R):\lrV(\mathsf{Case}\,A,\mathsf{Case}\,A')}.
+\]
+Falsehood $\bot$ is $\forall p:\lrP.\,p$ and truth is $\bot\Rightarrow\bot$. Conjunction, disjunction, and
+existence are impredicative encodings. For example,
+$\phi\land\psi=\forall p:\lrP.\,(\phi\Rightarrow\psi\Rightarrow p)\Rightarrow p$, $\phi\lor\psi=\forall p:\lrP.\,(\phi\Rightarrow p)\Rightarrow(\psi\Rightarrow p)\Rightarrow p$, and $\exists z:S.\,\phi=\forall p:\lrP.\,(\forall z:S.\,\phi\Rightarrow p)\Rightarrow p$
+for fresh $p$. Negation means implication to falsehood and
+$\phi\Leftrightarrow\psi$ is the conjunction of the two implications.
+
+The prelim's \emph{Relation Formation Rules Fragment} uses a computation
+stoup when forming a computation relation from a pair of program equations.
+In particular each distinguished computation variable enters its operand
+through a strict elimination stack. The Rocq logical type $\lrC(B,B')$
+allows predicates on arbitrary thunks. Its computation-universal clause
+below requires an additional proposition $\lrCR(R)$.
+
+\subsection{Deduction, equality and computation}
+
+Write $\Phi\vdash\phi$ for $\lrD\phi$. Hypotheses, logical conversion,
+and implication have the rules
+\begin{gather*}
+ \frac{\phi\in\Phi}{\Phi\vdash\phi}
+ \qquad
+ \frac{\Phi\vdash\phi\quad\phi\equiv_\ell\psi}{\Phi\vdash\psi}
+ \qquad
+ \frac{\Phi,\phi\vdash\psi}{\Phi\vdash\phi\Rightarrow\psi}
+ \qquad
+ \frac{\Phi\vdash\phi\Rightarrow\psi\quad\Phi\vdash\phi}{\Phi\vdash\psi}.
+\end{gather*}
+In Rocq, $\equiv_\ell$ is generated by
+$(\lambda x:A.e)\,V\longrightarrow e[V/x]$ with reflexive, symmetric and transitive closure. The reduction descends
+under both logical lambdas, into the function of a value application, into
+both sides of logical application and implication, under all four universal
+binders, and into the argument of $\lrA$. This lists the primitive conversion rules.
+For each of the four universal binders the rules are
+\[
+ \frac{[z:S]\quad\Phi\vdash\phi}{\Phi\vdash\forall z:S.\,\phi}
+ \qquad
+ \frac{\Phi\vdash\forall z:S.\,\phi\quad a:S}{\Phi\vdash\phi[a/z]} .
+\]
+In the introduction rule $z$ is fresh for the unextended context and assumptions.
+In elimination $a$ is respectively a typed value, a formed logical expression,
+a value type, or a computation type of the chosen language. Substitution
+avoids capture throughout the proposition.
+
+Value equality has reflexivity and Leibniz substitution.
+\[
+ \frac{V:A}{\Phi\vdash V=_A V}
+ \qquad
+ \frac{[x:A]\;\phi:\lrP\quad \Phi\vdash V=_A W\quad\Phi\vdash\phi[V/x]}
+      {\Phi\vdash\phi[W/x]}.
+\]
+Boolean induction proves $\forall x:\mathsf{Bool}.\,\phi$ from
+$\phi[\mathsf{true}/x]$ and $\phi[\mathsf{false}/x]$ in the same sequent.
+The logic also proves $\neg(\mathsf{true}=_{\mathsf{Bool}}\mathsf{false})$.
+
+For typed operands, both logics have the following program equations.
+The notation $T$ covers either kind of type, with the matching binder.
+\begin{align*}
+ \lrFo(\lrTh M)&=M &
+ (\lambda x.M)\,V&=M[V/x] \\
+ (\Lambda Z.M)[T]&=M[T/Z] &
+ \mathsf{fix}\,x.M&=M[\lrTh(\mathsf{fix}\,x.M)/x] \\
+ \mathsf{if}\ \mathsf{true}\ \mathsf{then}\ M\ \mathsf{else}\ N&=M &
+ \mathsf{if}\ \mathsf{false}\ \mathsf{then}\ M\ \mathsf{else}\ N&=N .
+\end{align*}
+Product elimination on $(V,W)$ substitutes $V,W$ for the two variables
+of its body. Error propagates through $(-)\,V$ and $(-)[T]$.
+Thunk, function, and type-universal $\eta$ say
+\[
+ \lrTh(\lrFo v)=v,\qquad f=\lambda x.f\,x,\qquad h=\Lambda Z.h[Z],
+\]
+with fresh $x,Z$. At products one has
+$\forall v:A\times A'.\,\exists x:A,y:A'.\; v=(x,y)$.
+Computation equality is congruent under application in function position,
+both type applications, both arms of a Boolean case, and under
+$\lambda x$, both $\Lambda$ binders, the two-variable product elimination
+body, and the fixed-point binder. Premises below binders use the extended
+value or type context and weakened assumptions. Other value replacements
+use Leibniz substitution.
+
+\newpage
+\subsection{Relational interpretation and identity extension}
+
+A relation environment $\rho$ assigns two types and a relation to each
+free type variable. Write $T_L,T_R$ for the left and right instances of $T$.
+The recursively defined expressions $\lrVX\rho A(v,w)$ and $\lrCX\rho B(m,n)$
+are formulas of the logic. The computation notation includes the thunks.
+The clauses for a variable use its assigned relation, and the remaining
+common clauses are
+\begin{align*}
+ \lrVX\rho{\mathsf{Bool}}(v,w)&\equiv (v=w),\\
+ \lrVX\rho{A\times A'}(v,w)&\equiv
+   \exists a,a',b,b'.\;v=(a,a')\land w=(b,b')\\
+ &\hspace{22mm}{}\land\lrVX\rho A(a,b)\land\lrVX\rho{A'}(a',b'),\\
+ \lrVX\rho{U B}(v,w)&\equiv\lrCX\rho B(\lrFo v,\lrFo w),\\
+ \lrCX\rho{\mathsf{Obs}}(m,n)&\equiv(m=_{\mathsf{Obs}}n),\\
+ \lrCX\rho{A\to B}(f,g)&\equiv
+   \forall a:A_L,b:A_R.\ \lrVX\rho A(a,b)\Rightarrow\lrCX\rho B(f\,a,g\,b).
+\end{align*}
+At $U B$ Rocq passes the two thunks directly to the computation relation.
+The displayed clause uses thunk $\eta$ to express it with computation
+operands. The arrow and universal clauses likewise suppress $\lrFo(\lrTh f)$ by the program equation for $U$ and Leibniz substitution. With $\rho' = \rho[Z\mapsto (S,T,R)]$, the universal clauses are
+\begin{align*}
+ \lrCX\rho{\forall X.B}(f,g)
+ &\equiv \forall S,T.\,\forall R:\lrV(S,T).\;\lrCX{\rho'}B(f[S],g[T]),\quad Z=X,\\
+ \lrCX\rho{\forall\underline X.B}(f,g)
+ &\equiv \forall S,T.\,\forall R:\lrC(S,T).\;\lrCR(R)\Rightarrow
+                     \lrCX{\rho'}B(f[S],g[T]),\quad Z=\underline X .
+\end{align*}
+Here $S,T$ range over types of the binder's sort, followed by $R$ at the
+indicated logical type. FPL interprets $\mathsf{Case}\,A$ by
+$\mathsf{RCase}(\lrVX\rho A)$. The archive assigns equality to
+$\mathsf{OSum}$ and excludes types containing $\mathsf{OSum}$ from the
+identity-extension axiom. The prelim presents the two native relations
+axiomatically. Its printed $\mathsf{Obs}$ clause requires two equal Boolean
+halts. Both Rocq calculi use thunk equality at $\mathsf{Obs}$ as displayed
+above, which accommodates error and divergence.
+
+Let $\mathsf{eq}$ assign $(Z,Z,=_Z)$ to each type variable, using thunk
+equality for a computation variable. Identity extension consists of the two
+axiom schemas, for typed operands,
+\begin{align*}
+ \lrD \lrVX{\mathsf{eq}}A(v,w)&\Leftrightarrow v=_A w,\\
+ \lrD \lrCX{\mathsf{eq}}B(m,n)&\Leftrightarrow m=_B n.
+\end{align*}
+The PL equations of interest have ordinary PL types. In the full archived
+FPL schemas the index must be free of $\mathsf{OSum}$, and may contain
+$\mathsf{Case}$. The translated derivations also check with both
+identity-extension indices restricted to PL types \emph{and both operands
+required to be PL-typed in the current value context}. A native term can
+still enter later through a logical value instantiation.
+
+\newpage
+\subsection{Admissibility and recursion}
+
+Write $\lrE_B$ for error $\mho$ at $B$. For $R:\lrC(B,B')$, put
+\[
+ \lrCR(R):=R^c(\lrE_B,\lrE_{B'})\land\lrA_{B,B'}(R).
+\]
+The shared rules give admissibility of equality at each computation type,
+$\lrA_{B,B}(=_{U B})$, and fixpoint induction. Given $\lrA_{B,B'}(R)$,
+the latter proves that for any $f:U(U B\to B)$ and $g:U(U B'\to B')$,
+\[
+ \left(\forall x:U B,y:U B'.\ R(x,y)\Rightarrow
+                  R^c((\lrFo f)\,x,(\lrFo g)\,y)\right)
+ \Rightarrow R^c(\mathsf{fix}\,x.(\lrFo f)\,x,
+                 \mathsf{fix}\,y.(\lrFo g)\,y).
+\]
+Finally the type-formation rule for computation relations concludes
+$\lrCR(\mathcal C_\rho[B])$ for each computation type $B$ of the language,
+provided every value relation in $\rho$ has its declared logical type and
+every computation relation in $\rho$ is well formed and satisfies
+$\lrCR$. These premises are judgments in the same sequent and environment.
+This rule is needed when an abstract computation type is instantiated at a
+compound type.
+
+\subsection{Additional rules of the archived FPL calculus}
+
+Write $\lrnew{a:\mathsf{Case}\,A}M$ for native allocation and
+$\lrMatch{a}{z}{x.M}N$ for its open-sum eliminator. The nominal program
+laws include the following typed equations, where $T$ in the type application
+is a value type and $a$ is fresh for the expressions crossing its scope:
+\begin{align*}
+ \lrMatch{a}{\mathsf{inj}_a v}{x.M}N &= M[v/x],&
+ \lrnew a M&=M \quad(a\notin\mathrm{FV}(M)),\\
+ (\lrnew a M)\,v&=\lrnew a{(M\,v)},&
+ (\lrnew a M)[T]&=\lrnew a{(M[T])}.
+\end{align*}
+There is also congruence under $\nu a$ from a well-formed body equation.
+The allocation rule for propositions derives $\Gamma;\Delta\mid\Phi\vdash\psi$
+from the same sequent under a fresh value variable $a:\mathsf{Case}\,A$,
+with $\Phi$ and $\psi$ weakened from the outer context.
+
+The archive abbreviates unary admissibility at $B$ by
+\[
+ \lrA^u_B(P) := \lrA_{B,B}(\lambda x:U B.\lambda y:U B.\ P(x)\land x=y).
+\]
+It gives the following additional rules for predicates on $x:U B$.
+\begin{itemize}
+\item Truth is admissible. Intersections of two admissible predicates
+      are admissible. If $P$ is admissible under the assumption $\chi$,
+      then $\lambda x.(\chi\Rightarrow P(x))$ is admissible,
+      with $x$ fresh for $\chi$.
+\item Universal quantification preserves admissibility when the body is
+      admissible under the binder. This holds for all four binding sorts.
+      Pointwise logical equivalence transports admissibility.
+\item For any well-typed computations $M,N:C$ in context $x:U B$,
+      $\lambda x.(M=_C N)$ is declared admissible. Given
+      $\lrA^u_C(Q)$ and any such $K:C$ in context $x:U B$, composition
+      declares $\lambda x.Q(\lrTh K)$ admissible.
+\end{itemize}
+The restricted translation uses the common deduction rules with PL indices
+and PL-typed operands at each identity-extension step. Its target has native programs and native logical
+formation, including quantification over native values. The nominal program
+laws, the allocation rule for propositions, and the auxiliary unary
+admissibility rules just listed can all be deleted in its source build.
+The restricted target still admits native instantiations of the shared
+logical rules.
+
+\endgroup
+\newpage
+\section{Two presentations of a program interface}\label{sec:presentations}
+A PL type \(T\) has two presentations inside \(L_{\FPL}\):
+\(T^{\lit}=T\) (ordinary) and \(T^{\key}=\widehat T\) (explicit case argument).
+The hat is homomorphic on types except at the value universal. The only
+nonhomomorphic program clauses are its introduction and elimination:
+\[
+\begin{aligned}
+ \widehat{\forall X.B} &= \forall X.\Case\,X\to\widehat B,\\
+ \widehat{\Lambda X.m} &= \Lambda X.\lambda s:\Case\,X.\widehat m,\\
+ \widehat{m[A]} &= \newk{s}{\widehat A}{\widehat m[\widehat A]\,s}.
+\end{aligned}
+\]
+The introduced \(s\) is fresh for \(\widehat m\).
+For example, \(\widehat{\forall Q.B}=\forall Q.\widehat B\),
+\(\widehat{m[D]}=\widehat m[\widehat D]\), and
+\(\widehat{U B}=U\widehat B\). Hat maps the Rocq value context $\Gamma$ pointwise. In the prelim's mixed context, extending by $X$ also introduces a case variable of type $\Case\,X$.
+
+\textbf{Converting between presentations.}
+For \(s,d\in\{\lit,\key\}\), write \(\adp{s}{d}_B(m):B^d\)
+when \(m:B^s\). At a value type the notation
+\(\adp{s}{d}_A(v;x.k)\) supplies a converted value \(x:A^d\) to the
+computation \(k\). This continuation form uses only the value syntax of
+\(L_{\FPL}\). Define
+\[
+\begin{array}{ll}
+ I_{\lit}(X,n)=\Lambda X.n, & E_{\lit}(m,X)=m[X],\\
+ I_{\key}(X,n)=\Lambda X.\lambda t:\Case\,X.n, &
+ E_{\key}(m,X)=\newk{t}{X}{m[X]\,t}.
+\end{array}
+\]
+The argument \(t\) of \(I_{\key}\) is unused. Writing \(\langle u,v\rangle\)
+for a pair and taking all introduced binders fresh, the recursion is
+\[
+\begin{aligned}
+ \adp{s}{d}_{A}(v;x.k)&=k[v/x] &&(A=X,\Boo),\\
+ \adp{s}{d}_{A_1\times A_2}(v;x.k)
+   &=\mathsf{split}\ v\ \mathsf{as}\ (u,w)\ \mathsf{in}\\[-2pt]
+   &\quad \adp{s}{d}_{A_1}\bigl(u;y.\adp{s}{d}_{A_2}(w;z.k[\langle y,z\rangle/x])\bigr),\\
+ \adp{s}{d}_{U B}(v;x.k)&= k[\thk(\adp{s}{d}_{B}(\frc v))/x],\\[2pt]
+ \adp{s}{d}_{B}(m)&=m &&(B=Q,\Obs),\\
+ \adp{s}{d}_{A\to B}(m)&=\lambda v:A^d.\adp{d}{s}_{A}
+                 (v;x.\adp{s}{d}_{B}(m\,x)),\\
+ \adp{s}{d}_{\forall Q.B}(m)&=\Lambda Q.\adp{s}{d}_{B}(m[Q]),\\
+ \adp{s}{d}_{\forall X.B}(m)&=I_d\bigl(X,\adp{s}{d}_{B}(E_s(m,X))\bigr).
+\end{aligned}
+\]
+In the arrow clause, the caller supplies an argument at \(A^d\) and
+the callee expects \(A^s\); this accounts for the reversal \(d\to s\).
+
+\textbf{The wrapper.} At a translated type, \(W_B(m)=\adp{\key}{\key}_B(m)\).
+For example \(W_{\forall X.B}(m)=
+\Lambda X.\lambda t:\Case\,X.W_B(\newk{u}{X}{m[X]\,u})\).
+The open wrapper \(W_{\Gamma,B}\) also replaces each free input \(z:\widehat A\)
+by its \(\adp{\key}{\key}_A\) conversion, using the value continuations above.
+The lemmas \srcfile{old_wrapper} and \srcfile{OpenAdapters.public_program} identify these recursions with the term and open wrappers by syntactic equality.
+
+\newpage
+\section{Translation of deductions}\label{sec:translation}
+\textbf{1. Include a source proof in the target logic.}
+Let \(i\) include the PL assertion syntax into FPL. On program operands,
+program types, and logical types, \(i\) is the identity. On logical expressions
+it preserves every constructor. In particular,
+\[
+\begin{aligned}
+ i(V=_A W)&=(V=_A W),&
+ i(\phi\Rightarrow\psi)&=i(\phi)\Rightarrow i(\psi),\\
+ i(\forall z:S.\phi)&=\forall z:S.i(\phi),&
+ i(\mathsf{Adm}_{B,D}(R))&=\mathsf{Adm}_{B,D}(iR).
+\end{aligned}
+\]
+This line for \(\forall\) covers all four logical binders. Logical application
+and abstraction are mapped recursively. Ordinary program polymorphism inside
+an operand stays ordinary at this stage.
+
+For a well-formed source end sequent, the translation \(\mathcal I\) is defined
+by induction on the source deduction:
+\[
+\rulef{inclusion}
+ {\mathcal D:\Gamma;\Delta\mid\Phi\vdash_{\PL}\phi}
+ {\mathcal I(\mathcal D):\Gamma;\Delta\mid i\Phi\vdash_{\FPL}i\phi}.
+\]
+It maps a hypothesis to the corresponding hypothesis, preserves implication and
+quantifier inferences, and maps each program-equation rule to the matching native rule.
+For instance,
+\(\mathcal I(\Rightarrow E(D_1,D_2))=\Rightarrow E(\mathcal I D_1,\mathcal I D_2)\).
+Logical substitution commutes with \(i\), so universal elimination has the same instance.
+At identity extension, induction on a PL type \(T\) shows
+\(i(\mathcal R_{\PL}[T])=\mathcal R_{\FPL}[T]\) in the included relation
+environment. The target rule therefore applies at this same PL type on PL-typed
+operands. Recursion uses the shared admissibility and computation-relation rules.
+In the raw Rocq derivation type an intermediate annotation can fail source formation.
+The proof projects such annotations to PL syntax; this projection fixes formed
+source endpoints.
+
+\textbf{2. Substitute actual native inputs.}
+Suppose \(\sigma\) supplies, in native context \(\Omega\), a value of ordinary
+type \(A\) for each \(x:A\) of \(\Gamma\). Then the target derives
+\[
+ \Omega;\Delta\mid(i\Phi)[\sigma]\vdash_{\FPL}(i\phi)[\sigma].
+\]
+For one input and no hypotheses, introduce \(\forall x:A\) in the included
+proof, then eliminate it at \(\sigma(x)\). For hypotheses, first discharge
+them by implication and reapply them after substitution. This is why later
+instantiation can supply native code even though the identity-extension steps
+in the source proof concern PL operands.
+
+\textbf{3. State a sequent on the translated public inputs.}
+For \(z:\widehat A\), \(x:A\), define the import graph in native logic by
+\[
+ G_A(z,x):=\bigl(\adp{\key}{\lit}_{A}(z;y.\ret y)=_{F A}\ret x\bigr).
+\]
+For \(\Gamma=(x_1:A_1,\ldots,x_n:A_n)\), let \(\vec z:\widehat\Gamma\).
+With implication associated to the right, put
+\[
+ [\phi]_\Gamma(\vec z):=\forall\vec x:\Gamma.\
+ G_{A_n}(z_n,x_n)\Rightarrow\cdots\Rightarrow
+ G_{A_1}(z_1,x_1)\Rightarrow i(\phi)(\vec x).
+\]
+Each hypothesis receives the same operation. The resulting theorem is
+\(\widehat\Gamma;\Delta\mid[\Phi]_\Gamma\vdash_{\FPL}[\phi]_\Gamma\).
+For public modus ponens, choose arbitrary \(\vec x\) satisfying the graph
+guards and instantiate both premises at that same \(\vec x\). This gives
+\(i\phi\Rightarrow i\psi\) and \(i\phi\); implication elimination gives \(i\psi\).
+This outer quantification belongs to the entire formula.
+
+\newpage
+\section{Publishing a program equation}\label{sec:publish}
+For the source equation \(\Gamma\vdash_{\PL}M=_B N\), one can produce an
+equation at the public \emph{result} type as well. Write
+\(\operatorname{cl}_\Gamma(M)=\lambda x_1:A_1.\cdots\lambda x_n:A_n.M\)
+and \(B_\Gamma=A_1\to\cdots\to A_n\to B\). Write
+\(\operatorname{import}_\Gamma(\vec z;\vec x.k)\) for the successive
+\(\adp{\key}{\lit}_{A_j}\) input conversions with continuation \(k\).
+The native function $J_{\Gamma,B}$ is closed in value variables.
+\[
+\begin{aligned}
+ J_{\Gamma,B}:U B_\Gamma &\longrightarrow
+          \widehat A_1\to\cdots\to\widehat A_n\to\widehat B,\\
+ J_{\Gamma,B}&=\lambda h:U B_\Gamma.\lambda\vec z:\widehat\Gamma.\\[-3pt]
+ &\qquad\operatorname{import}_\Gamma\!
+      \left(\vec z;\vec x.\adp{\lit}{\key}_{B}((\frc h)\,\vec x)\right),\\
+ \Pub_{\Gamma,B}(M)&=\bigl(J_{\Gamma,B}\,(\thk\operatorname{cl}_\Gamma(M))\bigr)\,\vec z .
+\end{aligned}
+\]
+The module body here is the ordinary source term. For a closed module at
+\(B=\forall X.\Obs\), its result conversion introduces
+\(\Lambda X.\lambda t:\Case\,X.\,(\frc h)[X]\).
+The result has the keyed type, and the ordinary module receives just its type argument.
+
+\textbf{Deriving the equation.} From a PL deduction of \(M=_B N\), use
+congruence under \(\lambda\) to equate their curried closures in the empty value
+context. Include that equation in FPL and use Leibniz substitution to apply
+the same \(J_{\Gamma,B}\) to the two thunks. Applying both results to the same
+public variables gives
+\[
+ \widehat\Gamma;\varnothing\mid\varnothing\vdash_{\FPL}
+       \Pub_{\Gamma,B}(M)=_{\widehat B}\Pub_{\Gamma,B}(N).
+\]
+This is the deductive part of \srcfile{Publication.paper_export}.
+
+\textbf{Recovering the prelim's endpoints.} For each well-typed \(M\), a
+native program theorem proves
+\[
+ \widehat\Gamma\vdash_{L_{\FPL}}\Pub_{\Gamma,B}(M)
+       \cong_{\rm ctx} W_{\Gamma,B}(\widehat M):\widehat B.
+\]
+The operational theorem separately compares the two published modules, or
+directly the two wrapped terms. Its general proof uses replay to interpret
+native observations in a sound PL model. In particular a proof in the archived
+FPL calculus alone does not justify this last semantic step.
+
+\textbf{A representation-independence instance.}
+Consider an existential package with fields $X\times U(X\to\Obs)$.
+Its implementations store $\tru$ and $(\tru,\fls)$ respectively.
+The first reader halts on its input bit; the second halts on the first
+component. In PL take $R(b,p) := (p=(b,\fls))$. The stored values are
+related and the readers give equal observations on related inputs.
+This gives the PL package equation. Its translation gives equality of the
+two freshly published packages in FPL, and native contexts agree on their
+observations (\srcfile{Packages.boolean_and_pair}).
+
+\textbf{Scope of identity extension.} The proof translation checks with
+identity extension restricted to PL types and PL-typed operands. The
+reader and fresh generator in the archived contradiction have \(\Case\,X\)
+in their types, so those two direct instances are excluded.
+Universal elimination can still instantiate a PL variable with a native value.
+For any well-formed PL sequent the restricted target derives its literal inclusion
+exactly when PL derives the original sequent (\srcfile{Conservativity.conservative}).
+The proof interprets allocation as error. Combined with literal operational
+transfer, it shows that \emph{any} fragment proof of an equation between
+well-typed PL programs yields contextual equivalence against FPL clients
+(\srcfile{Endpoint.literal_equation_sound}). Soundness for arbitrary native
+operands remains open.
+For equations of published programs, a separate script-free reduction makes
+the remaining operational condition precise: every PL-provable equation
+in the empty value context must hold against FPL clients at its ordinary
+type. The general proof of that condition uses replay.
+
+
+\newpage
+\section*{Reading the object-language figures in the prelim}
+The mechanized languages of Sections~\ref{sec:types}--\ref{sec:evaluation}
+use the common Boolean core. The prelim additionally forms the value types
+$0$ and $\mathbb N$. There is no introduction rule for $0$. Its eliminator
+is $\mathsf{absurd}:0\to B$ for each computation type $B$. Naturals have the rules
+\begin{gather*}
+ \frac{}{\vv{\mathsf z:\mathbb N}}\qquad
+ \frac{\vv{n:\mathbb N}}{\vv{\mathsf s\,n:\mathbb N}}\qquad
+ \frac{\vv{n:\mathbb N}}{\cc{\mathsf{halt}\,n:\Obs}} \\[4pt]
+ \frac{\vv{n:\mathbb N}\qquad\cc{m:B}\qquad h:U B\cc{k:B}}
+      {\cc{\mathsf{rec}_{\mathbb N}\,n\,\{m\mid h.k\}:B}} .
+\end{gather*}
+The successor branch receives the thunk of the recursive computation.
+The paper gives $\mho:F0$ and
+$\mathsf{fix}:\forall Q.U(UQ\to Q)\to Q$.
+Its judgment $\Gamma\mid u:B\vdash m:D$ permits a distinguished computation
+variable $u$. Starting at $u$, its strict elimination stack has the grammar
+$S::=[\,]\mid S\,v\mid S[A]\mid S[D]$. Ordinary computation introduction
+uses an empty stoup. The logical relation-formation rule using this
+discipline is discussed in Section~\ref{sec:logical-rules}.
+\section*{Sources and theorem names}
+Paths below are relative to \srcfile{src/Revive/FreshParam/} except for
+the prelim and the frozen archive.
+\begin{itemize}\raggedright
+\item Preliminary paper, \emph{Fresh Parametricity}, \S2 (object languages),
+\S3 (term translation and wrapping), \S4 (logic), \S5 (obliviousness proposal).
+The checked proof translation in this note is the literal inclusion with
+interface conversion described in Section~\ref{sec:translation}.
+\item \srcfile{Typing.v}, \srcfile{Derived.v}, \srcfile{OpSem.v},
+\srcfile{CtxEquiv.v}, \srcfile{PLLogic.v}, \srcfile{Translate.v}.
+The archived deductive system is \srcfile{fresh-param-steps1-7/FPLLogic.v}.
+\item In \srcfile{Codexv2/Research/NativeProof/}:
+\srcfile{Current.actual_fpl}, \srcfile{Certified.linked_sequent},
+\srcfile{PublicSequents.public_sequent}, \srcfile{Publication.paper_export},
+and \srcfile{ClosedAdequacy.published_iff_closed_literal}.
+The flag \srcfile{--source-identity} in \srcfile{check.py} rebuilds the restricted system.
+\item \srcfile{Codexv2/Research/Consequence/ModuleBoundary.v} proves the
+per-term comparison. \srcfile{codexClean/Main.v} gives the operational
+transfer theorem. The full target-rule counterexample is
+\srcfile{CodexSound/Repaired/Audit/GroundContradiction.v.in}.
+\end{itemize}
+\end{document}

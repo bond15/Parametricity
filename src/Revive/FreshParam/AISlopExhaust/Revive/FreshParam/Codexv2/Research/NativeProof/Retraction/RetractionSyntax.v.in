@@ -1,0 +1,168 @@
+(* A syntactic interpretation of the shared FPL rules in PL. Case and OSum
+   denote Bool. Creating a key and opening a packet denote error. *)
+From Stdlib Require Import List Bool.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Safety.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require Export FPLLogic.
+Import ListNotations.
+
+Fixpoint vtype A := match A with
+ | var_vty i=>var_vty i | TBool | TCase _ | TOSum=>TBool
+ | TProd X Y=>TProd (vtype X) (vtype Y) | TU B=>TU (ctype B)
+ end
+with ctype B := match B with
+ | var_cty i=>var_cty i | TObs=>TObs | TArr A C=>TArr (vtype A) (ctype C)
+ | TAllV C=>TAllV (ctype C) | TAllC C=>TAllC (ctype C)
+ end.
+Fixpoint value v := match v with
+ | var_vl i => var_vl i | VTru=>VTru | VFls=>VFls
+ | VPair x y=>VPair (value x) (value y) | VThunk m=>VThunk (program m)
+ | VInj _ _ | VName _ => VTru
+ end
+with program m := match m with
+ | Force x=>Force (value x) | Lam A n=>Lam (vtype A) (program n)
+ | App n x=>App (program n) (value x) | TLamV n=>TLamV (program n)
+ | TLamC n=>TLamC (program n) | TAppV n A=>TAppV (program n) (vtype A)
+ | TAppC n C=>TAppC (program n) (ctype C) | RecB x l r=>RecB (value x) (program l) (program r)
+ | RecProd x n=>RecProd (value x) (program n) | Halt x=>Halt (value x)
+ | Err=>Err | Fix C n=>Fix (ctype C) (program n) | New _ _=>Err
+ | RecOSum _ _ _ _=>Err
+ end.
+Fixpoint kind t := match t with LProp=>LProp | LArrV A s=>LArrV (vtype A) (kind s)
+ | LArrL r s=>LArrL (kind r) (kind s) end.
+Fixpoint formula p := match p with
+ | var_ltm i=>var_ltm i | LLamV A q=>LLamV (vtype A) (formula q)
+ | LAppV q v=>LAppV (formula q) (value v) | LLamL t q=>LLamL (kind t) (formula q)
+ | LAppL q r=>LAppL (formula q) (formula r) | PEq A x y=>PEq (vtype A) (value x) (value y)
+ | PImp q r=>PImp (formula q) (formula r) | PAllV A q=>PAllV (vtype A) (formula q)
+ | PAllL t q=>PAllL (kind t) (formula q) | PAllTV q=>PAllTV (formula q)
+ | PAllTC q=>PAllTC (formula q) | PAdm B C q=>PAdm (ctype B) (ctype C) (formula q)
+ | PRCase _ _ _=>eqR TBool end.
+
+Lemma into_source : (forall A, plV (vtype A)=true) /\ (forall B,plC (ctype B)=true).
+Proof. apply vty_cty_ind;cbn;intros;auto;apply andb_true_iff;auto. Qed.
+Lemma type_section : (forall A,plV A=true -> vtype A=A) /\ (forall B,plC B=true -> ctype B=B).
+Proof. apply vty_cty_ind;cbn;intros;try discriminate;f_equal;intuition;apply andb_true_iff in H1 as [? ?];auto. Qed.
+
+Scheme vl_ind' := Induction for vl Sort Prop with cm_ind' := Induction for cm Sort Prop.
+Combined Scheme term_ind from vl_ind',cm_ind'.
+Lemma ren_type : (forall A a b,vtype (ren_vty a b A)=ren_vty a b (vtype A)) /\
+ (forall B a b,ctype (ren_cty a b B)=ren_cty a b (ctype B)).
+Proof. apply vty_cty_ind;cbn;intros;f_equal;auto. Qed.
+Definition rename_vtype := proj1 ren_type.
+Definition rename_ctype := proj2 ren_type.
+Lemma ren_program : (forall v a b g,value (ren_vl a b g v)=ren_vl a b g (value v)) /\
+ (forall m a b g,program (ren_cm a b g m)=ren_cm a b g (program m)).
+Proof. apply term_ind;cbn;intros;f_equal;eauto using rename_vtype,rename_ctype. Qed.
+Definition rename_value := proj1 ren_program.
+Definition rename_program := proj2 ren_program.
+Lemma ren_kind t : forall a b,kind (ren_lty a b t)=ren_lty a b (kind t).
+Proof. induction t;cbn;intros;f_equal;auto using rename_vtype. Qed.
+Lemma ren_formula p : forall a b g l,formula (ren_ltm a b g l p)=ren_ltm a b g l (formula p).
+Proof. induction p;cbn;intros;f_equal;eauto using ren_kind,rename_value,rename_vtype,rename_ctype. Qed.
+
+(* Pointwise hypotheses avoid functional extensionality in the binder cases. *)
+Definition maps {T} (f:T->T) (s t:nat->T) := forall i,f (s i)=t i.
+Local Ltac lifted :=
+ unfold maps;intros [|[|i]];
+ unfold up_vty_vty,up_vty_cty,up_vty_vl,up_vty_ltm,
+   up_cty_vty,up_cty_cty,up_cty_vl,up_cty_ltm,
+   up_vl_vty,up_vl_cty,up_vl_vl,up_vl_ltm,up_ltm_vty,up_ltm_cty,up_ltm_vl,up_ltm_ltm,
+   scons,funcomp,id;cbn [vtype ctype value formula];
+ repeat first [rewrite rename_vtype|rewrite rename_ctype|rewrite rename_value|rewrite ren_formula];
+ repeat match goal with H:maps ?f ?s ?t |- context[?f (?s ?i)]=>rewrite (H i) end;reflexivity.
+
+Lemma subst_type :
+ (forall A a b a' b',maps vtype a a' -> maps ctype b b' ->
+  vtype (subst_vty a b A)=subst_vty a' b' (vtype A)) /\
+ (forall B a b a' b',maps vtype a a' -> maps ctype b b' ->
+  ctype (subst_cty a b B)=subst_cty a' b' (ctype B)).
+Proof. apply vty_cty_ind;cbn;intros;try reflexivity;try solve [auto];f_equal;eauto 2;
+ match goal with H:forall _ _ _ _,_->_->_ |- _=>apply H;lifted end. Qed.
+Definition substitute_vtype := proj1 subst_type.
+Definition substitute_ctype := proj2 subst_type.
+
+Lemma subst_program :
+ (forall v a b g a' b' g',maps vtype a a' -> maps ctype b b' -> maps value g g' ->
+  value (subst_vl a b g v)=subst_vl a' b' g' (value v)) /\
+ (forall m a b g a' b' g',maps vtype a a' -> maps ctype b b' -> maps value g g' ->
+  program (subst_cm a b g m)=subst_cm a' b' g' (program m)).
+Proof.
+ apply term_ind;cbn;intros;try reflexivity;try solve [auto];f_equal;
+ eauto 2 using substitute_vtype,substitute_ctype;
+ match goal with H:forall _ _ _ _ _ _,_->_->_->_ |- _=>apply H;lifted end.
+Qed.
+Definition substitute_value := proj1 subst_program.
+Definition substitute_program := proj2 subst_program.
+Lemma subst_kind t : forall a b a' b',maps vtype a a' -> maps ctype b b' ->
+ kind (subst_lty a b t)=subst_lty a' b' (kind t).
+Proof. induction t;cbn;intros;f_equal;eauto using substitute_vtype. Qed.
+Lemma subst_formula p : forall a b g l a' b' g' l',maps vtype a a' -> maps ctype b b' ->
+ maps value g g' -> maps formula l l' ->
+ formula (subst_ltm a b g l p)=subst_ltm a' b' g' l' (formula p).
+Proof.
+ induction p;cbn;intros;try reflexivity;try solve [auto];f_equal;
+ eauto 2 using substitute_vtype,substitute_ctype,substitute_value,subst_kind;
+ match goal with H:forall _ _ _ _ _ _ _ _,_->_->_->_->_ |- _=>apply H;lifted end.
+Qed.
+
+Lemma subV B A : ctype (vinst B A)=vinst (ctype B) (vtype A).
+Proof. apply substitute_ctype;intros [|i];reflexivity. Qed.
+Lemma subC B C : ctype (cinst B C)=cinst (ctype B) (ctype C).
+Proof. apply substitute_ctype;intros [|i];reflexivity. Qed.
+Lemma beta_term m x : program (vsubst1 m x)=vsubst1 (program m) (value x).
+Proof. apply substitute_program;intros [|i];reflexivity. Qed.
+Lemma beta_pair m x y : program (vsubst2 m x y)=vsubst2 (program m) (value x) (value y).
+Proof. apply substitute_program;intros [|[|i]];reflexivity. Qed.
+Lemma beta_typeV m A : program (tsubstV m A)=tsubstV (program m) (vtype A).
+Proof. apply substitute_program;intros [|i];reflexivity. Qed.
+Lemma beta_typeC m B : program (tsubstC m B)=tsubstC (program m) (ctype B).
+Proof. apply substitute_program;intros [|i];reflexivity. Qed.
+Lemma inst_value p x : formula (instP_vl p x)=instP_vl (formula p) (value x).
+Proof. apply subst_formula;intros [|i];reflexivity. Qed.
+Lemma inst_predicate p q : formula (instP_ltm p q)=instP_ltm (formula p) (formula q).
+Proof. apply subst_formula;intros [|i];reflexivity. Qed.
+Lemma inst_vtype p A : formula (instP_vty p A)=instP_vty (formula p) (vtype A).
+Proof. apply subst_formula;intros [|i];reflexivity. Qed.
+Lemma inst_ctype p B : formula (instP_cty p B)=instP_cty (formula p) (ctype B).
+Proof. apply subst_formula;intros [|i];reflexivity. Qed.
+Lemma map_natural {A B} (f:A->B) (g:A->A) (h:B->B) :
+ (forall x,f (g x)=h(f x)) -> forall xs,map f (map g xs)=map h (map f xs).
+Proof. intros H xs;rewrite !map_map;apply map_ext;exact H. Qed.
+Lemma shift_V Γ : map vtype (shiftV Γ)=shiftV (map vtype Γ).
+Proof. apply map_natural;intros;apply rename_vtype. Qed.
+Lemma shift_C Γ : map vtype (shiftC Γ)=shiftC (map vtype Γ).
+Proof. apply map_natural;intros;apply rename_vtype. Qed.
+Lemma shift_logV Δ : map kind (shiftLV Δ)=shiftLV (map kind Δ).
+Proof. apply map_natural;intros;apply ren_kind. Qed.
+Lemma shift_logC Δ : map kind (shiftLC Δ)=shiftLC (map kind Δ).
+Proof. apply map_natural;intros;apply ren_kind. Qed.
+Lemma typed_projection :
+ (forall S G v A,FPL ∣ S ∣ G ⊢v v:A -> PL ∣ map vtype S ∣ map vtype G ⊢v value v:vtype A) /\
+ (forall S G m B,FPL ∣ S ∣ G ⊢c m:B -> PL ∣ map vtype S ∣ map vtype G ⊢c program m:ctype B).
+Proof.
+ apply (typed_ind FPL);intros;try discriminate;cbn [vtype ctype value program map] in *;
+ rewrite ?shift_V,?shift_C in *;rewrite ?subV,?subC;
+ try solve [econstructor;eassumption|econstructor;eauto;apply into_source].
+ apply T_Var;rewrite nth_error_map;match goal with H:nth_error _ _=Some _ |- _=>rewrite H;reflexivity end.
+Qed.
+Definition typed_value := proj1 typed_projection.
+Definition typed_program := proj2 typed_projection.
+Definition source_vtype := proj1 into_source.
+Definition source_ctype := proj2 into_source.
+Lemma source_kind t : plL (kind t)=true.
+Proof. induction t;cbn;auto;apply andb_true_iff;auto using source_vtype. Qed.
+Lemma pl_value G v A : G ⊢Fv v:A -> map vtype G ⊢PLv value v:vtype A.
+Proof. exact (typed_value [] G v A). Qed.
+Lemma pl_program G m B : G ⊢Fc m:B -> map vtype G ⊢PLc program m:ctype B.
+Proof. exact (typed_program [] G m B). Qed.
+Lemma formed_projection G D p t : G ⨾ D ⊢ₗF p:t -> map vtype G ⨾ map kind D ⊢ₗ formula p:kind t.
+Proof.
+ induction 1;cbn [formula kind map] in *;rewrite ?shift_V,?shift_C,?shift_logV,?shift_logC in *;
+ try solve [econstructor;eauto using pl_value,source_kind,source_vtype,source_ctype | unfold Rel,eqR;cbn;repeat econstructor;reflexivity].
+ apply L_Var. rewrite nth_error_map. match goal with H:nth_error _ _=Some _ |- _=>rewrite H;reflexivity end.
+Qed.
+Lemma projected_step p q : lstep p q -> lstep (formula p) (formula q).
+Proof. induction 1;cbn [formula];rewrite ?inst_value;constructor;assumption. Qed.
+Lemma projected_conv p q : lconv p q -> lconv (formula p) (formula q).
+Proof. induction 1;eauto using lconv,projected_step. Qed.

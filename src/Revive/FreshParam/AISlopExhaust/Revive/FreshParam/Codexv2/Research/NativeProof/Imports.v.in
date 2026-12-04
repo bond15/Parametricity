@@ -1,0 +1,66 @@
+(* Value instantiation of an entire open native sequent is an ordinary
+   derived rule. It applies to hypotheses of any higher logical type. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLLogic Translate Elementary.
+Import ListNotations.
+
+Lemma incl_map_f {A B} (f:A->B) xs ys : incl xs ys -> incl (map f xs) (map f ys).
+Proof. intros H x I;apply in_map_iff in I as [y [<- I]];apply in_map,H,I. Qed.
+Lemma weaken H D G p : G ⨾ D ⨾ H ⊩F p -> forall K,incl H K -> G ⨾ D ⨾ K ⊩F p.
+Proof.
+ induction 1;intros Hsup I;try solve [econstructor;eauto using incl_map_f];
+ try solve [econstructor;auto].
+ all: constructor;apply IHfderiv;apply incl_cons;auto using in_eq,incl_tl.
+Qed.
+Lemma substitute_head G D A H p v : G ⊢Fv v:A -> A::G ⨾ D ⨾ H ⊩F p ->
+ G ⨾ D ⨾ map (fun q=>instP_vl q v) H ⊩F instP_vl p v.
+Proof.
+ intros V;revert p;induction H as [|h H IH];intros p P.
+ - apply (F_AllVE G D [] A p v);[apply F_AllVI,P|exact V].
+ - pose proof (IH (PImp h p) (F_ImpI _ _ _ _ _ P)) as T.
+   eapply F_ImpE;[eapply weaken;[exact T|apply incl_tl,incl_refl]|apply F_Hyp;left;reflexivity].
+Qed.
+Inductive supplies : list vty -> list vty -> list vl -> Prop :=
+| stop G : supplies G G []
+| supply A G K v vs : G ⊢Fv v:A -> supplies G K vs -> supplies (A::G) K (v::vs).
+Fixpoint link vs p := match vs with
+| []=>p | v::rest=>link rest (instP_vl p v) end.
+Theorem link_proof G K vs : supplies G K vs -> forall D H p,G ⨾ D ⨾ H ⊩F p ->
+ K ⨾ D ⨾ map (link vs) H ⊩F link vs p.
+Proof.
+ induction 1;intros D Hs p P.
+ - change (G ⨾ D ⨾ map id Hs ⊩F p). now rewrite map_id.
+ - change (K ⨾ D ⨾ map (fun q=>link vs (instP_vl q v)) Hs ⊩F link vs (instP_vl p v)).
+   pose proof (IHsupplies D _ _ (substitute_head _ _ _ _ _ _ H P)) as F. now rewrite map_map in F.
+Qed.
+
+Definition extends {T} (G K:list T) := forall i t,nth_error G i=Some t -> nth_error K i=Some t.
+Lemma plus_binding {T} (A:T) G K : extends G K -> extends (A::G) (A::K).
+Proof. intros E [|i] t H;[exact H|apply E,H]. Qed.
+Lemma map_extension {T U} (f:T->U) G K : extends G K -> extends (map f G) (map f K).
+Proof. intro E;intros i A H;rewrite nth_error_map in H|-*;destruct (nth_error G i) eqn:Q;[rewrite (E _ _ Q);exact H|discriminate]. Qed.
+Lemma scoped_programs_at L :
+ (forall S G v A,L ∣ S ∣ G ⊢v v:A -> forall K,extends G K -> L ∣ S ∣ K ⊢v v:A) /\
+ (forall S G m B,L ∣ S ∣ G ⊢c m:B -> forall K,extends G K -> L ∣ S ∣ K ⊢c m:B).
+Proof. apply typed_ind;intros;econstructor;unfold shiftV,shiftC in *;eauto using plus_binding,map_extension. Qed.
+Definition scoped_programs := scoped_programs_at FPL.
+Definition scope_value := proj1 scoped_programs.
+Definition scope_program := proj2 scoped_programs.
+Local Definition source_value := proj1 (scoped_programs_at PL).
+Local Definition source_program := proj2 (scoped_programs_at PL).
+Lemma scoped_assertions G D p t : G ⨾ D ⊢ₗF p:t -> forall K,extends G K -> K ⨾ D ⊢ₗF p:t.
+Proof. induction 1;intros;econstructor;unfold shiftV,shiftC in *;eauto using plus_binding,map_extension,scope_value. Qed.
+Lemma scoped_proof G D H p : G ⨾ D ⨾ H ⊩F p -> forall K,extends G K -> K ⨾ D ⨾ H ⊩F p.
+Proof. induction 1;intros;try solve [econstructor;unfold shiftV,shiftC in *;
+ eauto 6 using plus_binding,map_extension,scope_value,scope_program,source_value,source_program,scoped_assertions]. Qed.
+
+Theorem source_imports G D H p K vs : source_context G -> Forall (fun t=>plL t=true) D ->
+ Forall (fun q=>G ⨾ D ⊢ₗ q:LProp) H -> G ⨾ D ⊢ₗ p:LProp -> G ⨾ D ⨾ H ⊩ p ->
+ supplies (G++K) K vs -> K ⨾ D ⨾ map (link vs) H ⊩F link vs p.
+Proof.
+ intros PG PD PH P T I;eapply link_proof;[exact I|].
+ eapply scoped_proof;[eapply literal;eassumption|].
+ intros i t X;rewrite nth_error_app1;[exact X|apply nth_error_Some;congruence].
+Qed.
+Print Assumptions source_imports.

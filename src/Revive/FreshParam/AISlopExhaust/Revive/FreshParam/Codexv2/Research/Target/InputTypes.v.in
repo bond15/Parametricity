@@ -1,0 +1,7 @@
+(* The base proof theory admits plain higher-order inputs. *)
+From Revive.FreshParam Require Import HMain.
+From Revive.FreshParam Require Export SimpleEquality.
+Definition inputV := simpleV.
+Lemma input_shape A : inputV A -> A=TBool \/ (exists i,A=var_vty i) \/ exists B,A=TU B.
+Proof. intros S;destruct S;eauto 4. Qed.
+Definition input_good := simple_good.

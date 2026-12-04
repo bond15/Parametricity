@@ -1,0 +1,17 @@
+(* The older rule names are interfaces used by HMain's proof. *)
+Lemma F_Adm2Comp Γ Δ Φ B B' C C' Q K K' :
+    TU B :: Γ ⊢Fc K : C -> TU B' :: Γ ⊢Fc K' : C' -> Γ ⨾ Δ ⨾ Φ ⊩F PAdm C C' Q ->
+    probe linear_probes 0 K = true -> probe linear_probes 0 K' = true ->
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' (appC (lift_vln 2 Q)
+        (ren_cm id id (scons 1 (fun n => 2 + n)) K) (ren_cm id id (scons 0 (fun n => 2 + n)) K'))).
+Proof.
+ intros H H' A S S'. exact (F_AdmPull Γ Δ Φ B B' C C' Q true false (eliminate K) (eliminate K') (conj H S) (conj H' S') A).
+Qed.
+Lemma F_Adm2DiagL Γ Δ Φ B B' Q :
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B Q ->
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' (app2 (lift_vln 2 Q) (var_vl 1) (var_vl 1))).
+Proof. apply (F_AdmPull Γ Δ Φ B B' B B Q true true input input eq_refl eq_refl). Qed.
+Lemma F_Adm2DiagR Γ Δ Φ B B' Q :
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B' B' Q ->
+    Γ ⨾ Δ ⨾ Φ ⊩F PAdm B B' (lam2 B B' (app2 (lift_vln 2 Q) (var_vl 0) (var_vl 0))).
+Proof. apply (F_AdmPull Γ Δ Φ B B' B' B' Q false false input input eq_refl eq_refl). Qed.

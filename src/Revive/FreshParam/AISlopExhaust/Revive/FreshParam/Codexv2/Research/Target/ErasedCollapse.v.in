@@ -1,0 +1,74 @@
+(* If the result relation already coincides with equality, introducing
+   a computation variable that does not occur in that result preserves
+   this property. Type annotation irrelevance identifies both calls. *)
+Definition unused_universal B := TAllC(ren_cty id shift B).
+Definition instantiate_u f Y := TAppC (Force f) Y.
+Lemma type_unused e B : hLC e (unused_universal B)=unused_universal (hLC e B).
+Proof. unfold unused_universal,hLC;cbn [trC subst_cty];rewrite (proj2 tr_ren),renSubst_cty,substRen_cty;f_equal;apply ext_cty;reflexivity. Qed.
+Lemma type_world_shift a b s B : hLC (same_world a (fun i=>s(b i))) B=ren_cty id s (hLC(same_world a b) B).
+Proof. unfold hLC;rewrite substRen_cty;apply ext_cty;reflexivity. Qed.
+Lemma world_shift a b s ls : heq (hrenA id s id ls (same_world a b)) (same_world a (fun i=>s(b i))).
+Proof. unfold heq;repeat split;intros;try reflexivity;apply ren_eqR. Qed.
+Lemma under_unused B e T R : Hc (ren_cty id shift B) (hconsC e T T R R R)=Hc B e.
+Proof. apply (proj2 H_renT);unfold heq;repeat split;reflexivity. Qed.
+Lemma outside_unused B e : Hc (ren_cty id shift B)(hextC e)=Hc B (hrenA id sh2 id (fun i=>3+i) e).
+Proof. apply (proj2 H_renT);unfold heq;repeat split;reflexivity. Qed.
+Lemma ren_unused a b B : ren_cty a b (unused_universal B)=unused_universal(ren_cty a b B).
+Proof. unfold unused_universal;cbn [ren_cty];f_equal;rewrite !renRen_cty;apply extRen_cty;reflexivity. Qed.
+Lemma unused_call G f B C : G ⊢Fv f:TU(unused_universal B) -> G ⊢Fc instantiate_u f C:B.
+Proof. intro T;unfold instantiate_u;eapply T_TAppC_eq;[constructor;exact T|apply cinst_ren]. Qed.
+Lemma renamed_unused G G' a b f B (V:G ⊢Fv f:TU(unused_universal B)) (R:ren_ok a b id G G') :
+ G' ⊢Fv ren_vl a b id f : TU(unused_universal (ren_cty a b B)).
+Proof. pose proof (FTv_ren _ _ _ _ _ _ _ V R) as H;change (G' ⊢Fv ren_vl a b id f:TU(ren_cty a b (unused_universal B))) in H;rewrite ren_unused in H;exact H. Qed.
+Lemma unused_ext G D P f g B : G ⊢Fv f:TU(unused_universal B) -> G ⊢Fv g:TU(unused_universal B) ->
+ shiftC G ⨾ shiftLC D ⨾ map lift_cty P ⊩F PEqC (ren_cty id shift B) (instantiate_u (ren_vl id shift id f)(var_cty 0))(instantiate_u(ren_vl id shift id g)(var_cty 0)) ->
+ G ⨾ D ⨾ P ⊩F f =[TU(unused_universal B)] g.
+Proof.
+ intros F F' E. set (at0:=fun t=>instantiate_u (ren_vl id shift id t)(var_cty 0)).
+ assert (T0:forall t,G ⊢Fv t:TU(unused_universal B) -> shiftC G ⊢Fc at0 t:ren_cty id shift B).
+ { intros t T;apply unused_call;exact (renamed_unused _ _ _ _ _ _ T (ren_ok_shiftC0 G)). }
+ assert (Ab:G ⨾ D ⨾ P ⊩F PEqC (unused_universal B)(TLamC(at0 f))(TLamC(at0 g))).
+ { apply F_XiTLamC;[constructor;constructor;apply T0;assumption|exact E]. }
+ assert (Eq:G ⨾ D ⨾ P ⊩F PEqC (unused_universal B)(Force f)(Force g)).
+ { eapply ceq_trans;[constructor;exact F|apply F_EtaTC;constructor;exact F|].
+   eapply ceq_trans;[apply T_TLamC,T0,F|exact Ab|apply ceq_sym;[constructor;exact F'|apply F_EtaTC;constructor;exact F']]. }
+ eapply feq_trans;[eapply feq_sym;[constructor;constructor;exact F|apply F_EtaU,F]| |exact F].
+ eapply feq_trans;[exact Eq|apply F_EtaU,F'|constructor;constructor;exact F].
+Qed.
+Theorem collapse_unused_universal B : eq_at_c B -> eq_at_c (unused_universal B).
+Proof.
+ intros Body G D P a b f g F F'. set (e:=same_world a b) in *.
+ rewrite type_unused in F,F' |- *. set (T:=hLC e B) in *. split;intro E.
+ - eapply F_ImpE;[apply F_ImpI|exact E]. set (Q:=app2 (Hc (unused_universal B) e) f g :: P).
+   apply unused_ext;[exact F|exact F'|]. set (G':=shiftC G);set (D':=shiftLC D);set (P':=map lift_cty Q).
+   set (b':=fun i=>S(b i));set (es:=same_world a b');set (l:=ren_vl id shift id f);set (r:=ren_vl id shift id g).
+   assert (HC:G' ⨾ D' ⨾ P' ⊩F app2(Hc (unused_universal B) es) l r).
+   { apply F_Hyp;left;unfold lift_cty,app2;cbn [ren_ltm];rewrite ren_Hc;unfold e.
+     rewrite (proj2 H_ext (unused_universal B) _ _ (world_shift a b shift id));reflexivity. }
+   set (Y:=var_cty 0);set (R:=eqR(TU Y)). pose proof (FL_eqR G' D' (TU Y)) as Ty;fold R in Ty.
+   pose proof (eqR_PER G' D' P' (TU Y)) as Per;fold R in Per. pose proof (CRelOK_eqR G' D' P' Y) as Ok;fold R in Ok.
+   pose proof (F_AndI _ _ _ _ _ Per Ok) as Pc;fold (PERC Y R) in Pc.
+   pose proof (HAllC_E _ _ _ es (ren_cty id shift B) l r Y Y R R R HC Ty Ty Ty Pc Pc (PER_resp _ _ _ _ _ Ty Per) Ok) as Eq.
+   rewrite under_unused in Eq.
+   assert (Tor:hLC es B=ren_cty id shift T) by (apply (type_world_shift a b shift B)).
+   assert (L: G' ⊢Fv VThunk(instantiate_u l Y):TU(hLC es B)).
+   { rewrite Tor;constructor;apply unused_call. exact (renamed_unused _ _ _ _ _ _ F (ren_ok_shiftC0 G)). }
+   assert (R':G' ⊢Fv VThunk(instantiate_u r Y):TU(hLC es B)).
+   { rewrite Tor;constructor;apply unused_call. exact (renamed_unused _ _ _ _ _ _ F' (ren_ok_shiftC0 G)). }
+   rewrite <- Tor. exact (proj1 (Body G' D' P' a b' _ _ L R') Eq).
+ - assert (Ty:=proj2 H_form (unused_universal B) _ _ _ (same_formed G D a b)).
+   change (G ⨾ D ⊢ₗF Hc (unused_universal B) e:CRel (hLC e (unused_universal B)) (hLC e (unused_universal B))) in Ty. rewrite type_unused in Ty.
+   eapply rel_subst_r;[exact Ty|exact F|exact E|]. apply HAllC_I.
+   rewrite outside_unused;unfold e at 1;rewrite (proj2 H_ext B _ _ (world_shift a b sh2 (fun i=>3+i))).
+   set (G':=shiftC(shiftC G)). set (es:=same_world a (fun i=>sh2(b i))).
+   assert (T': hLC es B=ren_cty id sh2 T) by (apply (type_world_shift a b sh2 B)).
+   assert (Typed:forall Y,G' ⊢Fv VThunk(instantiate_u (ren_vl id sh2 id f) Y):TU(hLC es B)).
+   { intro Y;rewrite T';constructor;apply unused_call. exact (renamed_unused _ _ _ _ _ _ F (ren_ok_sh2C G)). }
+   eapply (proj2 (Body _ _ _ a (fun i=>sh2(b i)) _ _ (Typed (var_cty 1))(Typed (var_cty 0)))).
+   apply F_Annotation;[pose proof (Typed (var_cty 1)) as Y|pose proof (Typed (var_cty 0)) as Y|constructor;apply TypeIrrelevance.alike_refl];inversion Y;subst;assumption.
+Qed.
+
+Definition any_obs := TAllC TObs.
+Lemma collapse_any_obs : eq_at_c any_obs.
+Proof. apply (collapse_unused_universal TObs);intros G D P a b;apply equality_is_equality. Qed.
+Print Assumptions collapse_unused_universal.

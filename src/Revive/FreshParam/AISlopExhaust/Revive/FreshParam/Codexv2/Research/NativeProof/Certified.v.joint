@@ -1,0 +1,47 @@
+(* An object-level FPL deduction and ordinary operational observations of
+   precisely its two endpoints, using the same program types and terms. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLLogic CtxEquiv.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Archive Require Current Imports.
+From Revive.FreshParam.Codexv2.Research.Obstructions.Generator Require Literal.
+From Revive.FreshParam.Codexv2.Research.Consequence Require RawImports RawLogic.
+From Revive.FreshParam.Codexv2.Research.Parametric Require Local.
+Import ListNotations.
+Module E := Revive.FreshParam.Codexv2.Research.NativeProof.Archive.Signature.Core.
+Module N := Revive.FreshParam.Codexv2.Research.NativeProof.Archive.PLLogic.
+Module F := Revive.FreshParam.Codexv2.Research.NativeProof.Archive.FPLLogic.
+Definition include_formula := Current.include_formula.
+
+Lemma supplies_from G K vs : RawImports.imports G K vs -> Imports.supplies G K vs.
+Proof. induction 1;constructor;assumption. Qed.
+Lemma include_link vs : forall p,Imports.link vs (include_formula p)=include_formula (RawImports.link vs p).
+Proof. induction vs;intro p;[reflexivity|]. cbn;change (Imports.link vs (N.instP_vl (Current.include_formula p) a)=include_formula (RawImports.link vs (instP_vl p a))).
+ rewrite <-Current.inst_value;apply IHvs. Qed.
+Lemma linked_hypotheses H vs : map (Imports.link vs) (map include_formula H)=map include_formula (map (RawImports.link vs) H).
+Proof. rewrite !map_map. apply map_ext;intro;apply include_link. Qed.
+
+Theorem linked_sequent G D H p K vs : Literal.pureG G -> Forall (fun t=>plL t=true) D ->
+ Forall (fun q=>G ⨾ D ⊢ₗ q:LProp) H -> G ⨾ D ⊢ₗ p:LProp -> G ⨾ D ⨾ H ⊩ p ->
+ RawImports.imports (G++K) K vs ->
+ F.fderiv K D (map include_formula (map (RawImports.link vs) H)) (include_formula (RawImports.link vs p))
+ /\ RawLogic.proves K D (map (RawImports.link vs) H) (RawImports.link vs p).
+Proof.
+ intros PG PD PH P T I;split;[|exact (RawImports.link_proof _ _ _ _ _ _ PG PD PH P T I)].
+ rewrite <-linked_hypotheses,<-include_link. eapply Imports.link_proof;[apply supplies_from,I|].
+ eapply Imports.scoped_proof;[exact (Current.actual_fpl G D H p (Literal.pure_members G PG) PD PH P T)|].
+ intros i t X;rewrite nth_error_app1;[exact X|apply nth_error_Some;congruence].
+Qed.
+
+Theorem linked_equation G K vs B m n : Literal.pureG G -> G ⊢PLc m:B -> G ⊢PLc n:B ->
+ G ⨾ [] ⨾ [] ⊩ PEqC B m n -> RawImports.imports (G++K) K vs ->
+ F.fderiv K [] [] (N.PEqC B (RawImports.link_program vs m) (RawImports.link_program vs n))
+ /\ ctx_equiv FPL K (RawImports.link_program vs m) (RawImports.link_program vs n) B.
+Proof.
+ intros PG M Nn T I;split;[|exact (RawImports.linked_equality _ _ _ _ _ _ PG M Nn T I)].
+ pose proof (proj1 (linked_sequent G [] [] (PEqC B m n) K vs PG (Forall_nil _) (Forall_nil _)
+  ltac:(apply L_Eq;constructor;assumption) T I)) as O.
+ rewrite RawImports.link_equation in O;exact O.
+Qed.
+Print Assumptions linked_sequent.
+Print Assumptions linked_equation.

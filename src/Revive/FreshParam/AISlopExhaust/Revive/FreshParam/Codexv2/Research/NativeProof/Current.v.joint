@@ -1,0 +1,143 @@
+(* Literal extension of the project's logical signature by the native
+   case-relation constructor. Program types and program terms are shared. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLLogic.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Archive Require Imports.
+Import ListNotations.
+Module Base := Revive.FreshParam.PLLogic.
+Module Native := Revive.FreshParam.Codexv2.Research.NativeProof.Archive.PLLogic.
+Module E := Revive.FreshParam.Codexv2.Research.NativeProof.Archive.Signature.Core.
+Module F := Revive.FreshParam.Codexv2.Research.NativeProof.Archive.FPLLogic.
+
+Fixpoint include_formula (p:ltm) : E.ltm := match p with
+ | var_ltm i=>E.var_ltm i | LLamV A q=>E.LLamV A (include_formula q)
+ | LAppV q x=>E.LAppV (include_formula q) x | LLamL t q=>E.LLamL t (include_formula q)
+ | LAppL q r=>E.LAppL (include_formula q) (include_formula r) | PEq A x y=>E.PEq A x y
+ | PImp q r=>E.PImp (include_formula q) (include_formula r)
+ | PAllV A q=>E.PAllV A (include_formula q) | PAllL t q=>E.PAllL t (include_formula q)
+ | PAllTV q=>E.PAllTV (include_formula q) | PAllTC q=>E.PAllTC (include_formula q)
+ | PAdm B C q=>E.PAdm B C (include_formula q) end.
+
+Lemma renames p : forall a b g l,include_formula (ren_ltm a b g l p)=E.ren_ltm a b g l (include_formula p).
+Proof. induction p;cbn;intros;f_equal;auto. Qed.
+Lemma substitutes p : forall a b g s z,(forall i,include_formula (s i)=z i) ->
+ include_formula (subst_ltm a b g s p)=E.subst_ltm a b g z (include_formula p).
+Proof.
+ induction p;cbn;intros;try reflexivity;try solve [auto];f_equal;try solve [auto].
+ all: match goal with H:forall _ _ _ _ _,_->_ |- _=>apply H end;intros [|i];
+ unfold up_ltm_ltm,up_vl_ltm,up_cty_ltm,up_vty_ltm,E.up_ltm_ltm,E.up_vl_ltm,
+   E.up_cty_ltm,E.up_vty_ltm,scons,funcomp;
+ cbn [include_formula];rewrite ?renames;f_equal;auto.
+Qed.
+Lemma inst_value p v : include_formula (instP_vl p v)=Native.instP_vl (include_formula p) v.
+Proof. apply substitutes;reflexivity. Qed.
+Lemma inst_predicate p q : include_formula (instP_ltm p q)=Native.instP_ltm (include_formula p) (include_formula q).
+Proof. apply substitutes;intros [|i];reflexivity. Qed.
+Lemma inst_vtype p A : include_formula (instP_vty p A)=Native.instP_vty (include_formula p) A.
+Proof. apply substitutes;reflexivity. Qed.
+Lemma inst_ctype p B : include_formula (instP_cty p B)=Native.instP_cty (include_formula p) B.
+Proof. apply substitutes;reflexivity. Qed.
+Lemma formed G D p t : G ⨾ D ⊢ₗ p:t -> Native.ltyped G D (include_formula p) t.
+Proof. induction 1;cbn;econstructor;eassumption. Qed.
+Lemma step p q : Base.lstep p q -> Native.lstep (include_formula p) (include_formula q).
+Proof. induction 1;cbn [include_formula];rewrite ?inst_value;constructor;assumption. Qed.
+Lemma conversion p q : Base.lconv p q -> Native.lconv (include_formula p) (include_formula q).
+Proof. induction 1;eauto using Native.lconv,step. Qed.
+
+Definition env e := Native.REnv (vL e) (vR e) (fun i=>include_formula (vRel e i))
+ (cL e) (cR e) (fun i=>include_formula (cRel e i)).
+Record compatible (e:Base.renv) (n:Native.renv) : Prop := {
+ same_vl:forall i,vL e i=Native.vL n i; same_vr:forall i,vR e i=Native.vR n i;
+ same_cl:forall i,cL e i=Native.cL n i; same_cr:forall i,cR e i=Native.cR n i;
+ same_vrel:forall i,include_formula(vRel e i)=Native.vRel n i;
+ same_crel:forall i,include_formula(cRel e i)=Native.cRel n i}.
+Lemma extends_env e : compatible e (env e).
+Proof. constructor;reflexivity. Qed.
+Lemma preserves_identity : compatible eqEnv Native.eqEnv.
+Proof. constructor;reflexivity. Qed.
+Local Ltac entries := destruct 1;constructor;intros [|i];
+ unfold envV,extV,extC,Native.envV,Native.extV,Native.extC,lift_vln,Native.lift_vln,scons;
+ cbn [vL vR cL cR vRel cRel Native.vL Native.vR Native.cL Native.cR Native.vRel Native.cRel];
+ rewrite ?renames;try reflexivity;f_equal;auto.
+Lemma under_values e d k : compatible e d -> compatible (envV k e) (Native.envV k d).
+Proof. entries. Qed.
+Lemma under_value_type e d : compatible e d -> compatible (extV e) (Native.extV d).
+Proof. entries. Qed.
+Lemma under_comp_type e d : compatible e d -> compatible (extC e) (Native.extC d).
+Proof. entries. Qed.
+Lemma left_value e n A : compatible e n -> tLV e A=Native.tLV n A.
+Proof. intro C;apply ext_vty;intros;apply C. Qed.
+Lemma right_value e n A : compatible e n -> tRV e A=Native.tRV n A.
+Proof. intro C;apply ext_vty;intros;apply C. Qed.
+Lemma left_comp e n B : compatible e n -> tLC e B=Native.tLC n B.
+Proof. intro C;apply ext_cty;intros;apply C. Qed.
+Lemma right_comp e n B : compatible e n -> tRC e B=Native.tRC n B.
+Proof. intro C;apply ext_cty;intros;apply C. Qed.
+
+Lemma conjunction p q : include_formula (p ∧ q)=Native.PAnd (include_formula p) (include_formula q).
+Proof. unfold PAnd,Native.PAnd,lift_ltm,Native.lift_ltm;cbn [include_formula];rewrite !renames;reflexivity. Qed.
+Lemma exists_v A p : include_formula (PExV A p)=Native.PExV A (include_formula p).
+Proof. unfold PExV,Native.PExV,lift_ltm,Native.lift_ltm;cbn [include_formula];rewrite renames;reflexivity. Qed.
+Lemma iff_ p q : include_formula (p ⟺ q)=Native.PIff (include_formula p) (include_formula q).
+Proof. unfold PIff,Native.PIff;rewrite conjunction;reflexivity. Qed.
+Lemma comp_relation B C p : include_formula (CompRel B C p)=Native.CompRel B C (include_formula p).
+Proof. unfold CompRel,Native.CompRel;rewrite conjunction;reflexivity. Qed.
+Lemma fix_closed B C p : include_formula (FixClosed B C p)=Native.FixClosed B C (include_formula p).
+Proof.
+ unfold FixClosed,Native.FixClosed,appC,Native.appC,app2,Native.app2,lift_vln,Native.lift_vln,lift_vl,Native.lift_vl.
+ cbn [include_formula];rewrite !renames;reflexivity.
+Qed.
+Lemma relations :
+ (forall A e n,compatible e n -> include_formula (relV A e)=Native.relV A n) /\
+ (forall B e n,compatible e n -> include_formula (relC B e)=Native.relC B n).
+Proof.
+ apply vty_cty_ind;intros;cbn [relV relC Native.relV Native.relC];
+ try solve [apply same_vrel;assumption|apply same_crel;assumption|reflexivity|auto].
+ all:unfold appC,Native.appC,app2,Native.app2,eqR,Native.eqR;cbn [include_formula];
+ repeat first [rewrite exists_v|rewrite conjunction|rewrite comp_relation|progress cbn [include_formula]].
+ all: repeat first [match goal with H:compatible ?e ?d |- context[tLV ?e ?A]=>rewrite (left_value e d A H)
+ |H:compatible ?e ?d |- context[tRV ?e ?A]=>rewrite (right_value e d A H)
+ |H:compatible ?e ?d |- context[tLC ?e ?B]=>rewrite (left_comp e d B H)
+ |H:compatible ?e ?d |- context[tRC ?e ?B]=>rewrite (right_comp e d B H) end].
+ all: repeat f_equal;auto using under_values,under_value_type,under_comp_type.
+Qed.
+
+Lemma lift_assumptions H a b g l :
+ map include_formula (map (ren_ltm a b g l) H)=map (E.ren_ltm a b g l) (map include_formula H).
+Proof. rewrite !map_map;apply map_ext;intro;apply renames. Qed.
+Lemma lift_assumptions_twice H :
+ map include_formula (map (fun p=>lift_vl(lift_vl p)) H)=
+ map (fun p=>Native.lift_vl(Native.lift_vl p)) (map include_formula H).
+Proof. rewrite !map_map;apply map_ext;intro;unfold lift_vl,Native.lift_vl;rewrite !renames;reflexivity. Qed.
+Local Ltac laws := repeat first [rewrite lift_assumptions_twice |rewrite lift_assumptions|
+ rewrite inst_value|rewrite inst_predicate|rewrite inst_vtype|rewrite inst_ctype|
+ rewrite fix_closed|rewrite iff_|rewrite comp_relation|rewrite exists_v|rewrite renames|
+ progress cbn [include_formula PEqC appC app2 eqR map PNot PFalse]].
+Local Ltac clean h := revert h;laws;intro h.
+Lemma current_derivation G D H p : G ⨾ D ⨾ H ⊩ p -> Native.deriv G D (map include_formula H) (include_formula p).
+Proof.
+ induction 1;unfold lift_vl,lift_vty,lift_cty,lift_ltm in *;
+ repeat match goal with h:Base.ltyped _ _ _ _ |- _=>let K:=fresh in pose proof (formed _ _ _ _ h) as K;clear h;clean K end;
+ repeat match goal with h:Native.deriv _ _ _ _ |- _=>let T:=type of h in let K:=fresh in pose proof h as K;clean K;
+    let U:=type of K in tryif constr_eq T U then (clear K;fail 1) else clear h end;laws;
+ try solve [eauto 3 using Native.D_Hyp,in_map,Native.D_ImpI,Native.D_ImpE,Native.D_Conv,conversion];
+ try solve [econstructor;eassumption].
+ - apply Native.D_IndB;rewrite ?inst_value in *;assumption.
+ - rewrite (proj1 relations _ _ _ preserves_identity);apply Native.D_IdExtV;assumption.
+ - rewrite (proj2 relations _ _ _ preserves_identity);apply Native.D_IdExtC;assumption.
+ - rewrite (proj2 relations _ _ _ (extends_env ρ)).
+   apply (Native.D_CompRel Γ Δ _ B (env ρ));[assumption| | |].
+   + intro i;apply formed,H0.
+   + intro i;apply formed,H1.
+   + intro i;specialize (H3 i);now rewrite comp_relation in H3.
+Qed.
+
+Theorem actual_fpl G D H p : Elementary.source_context G -> Forall (fun t=>plL t=true) D ->
+ Forall (fun q=>G ⨾ D ⊢ₗ q:LProp) H -> G ⨾ D ⊢ₗ p:LProp -> G ⨾ D ⨾ H ⊩ p ->
+ F.fderiv G D (map include_formula H) (include_formula p).
+Proof.
+ intros GC DC HC PC T;apply Elementary.literal;[exact GC|exact DC| |apply formed,PC|apply current_derivation,T].
+ rewrite Forall_map. eapply Forall_impl;[|exact HC]. intros q W;exact (formed _ _ _ _ W).
+Qed.
+Print Assumptions actual_fpl.

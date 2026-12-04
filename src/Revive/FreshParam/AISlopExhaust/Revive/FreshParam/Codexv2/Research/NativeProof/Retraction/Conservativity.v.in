@@ -1,0 +1,86 @@
+(* The shared FPL rules are conservative on formed PL sequents. *)
+From Stdlib Require Import List Bool.
+From Revive.FreshParam Require Import PLLogic.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require Current Elementary.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require Import RetractionSyntax RetractionLogic.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require Ordinary.
+Import ListNotations.
+
+Definition source_context := Forall (fun A=>plV A=true).
+Definition fixed_vtype := proj1 type_section.
+Definition fixed_ctype := proj2 type_section.
+Lemma fixed_kind t : plL t=true -> kind t=t.
+Proof. induction t;cbn;intros;try reflexivity;apply andb_true_iff in H as [L R];f_equal;auto using fixed_vtype. Qed.
+Lemma fixed_terms :
+ (forall S G v A,PL ∣ S ∣ G ⊢v v:A -> value v=v) /\
+ (forall S G m B,PL ∣ S ∣ G ⊢c m:B -> program m=m).
+Proof. apply (typed_ind PL);cbn;intros;try discriminate;f_equal;auto using fixed_vtype,fixed_ctype. Qed.
+Definition fixed_value := proj1 fixed_terms.
+
+Lemma fixed_formula G D p t : G ⨾ D ⊢ₗ p:t -> source_context G -> formula p=p.
+Proof.
+ induction 1;cbn [formula];intro G;f_equal;auto using fixed_kind,fixed_vtype,fixed_ctype;
+ try solve [apply IHltyped;constructor;assumption|apply IHltyped,Elementary.shifted_source,G|
+ eapply fixed_value;eassumption|apply fixed_vtype;eapply (proj1 Elementary.source_result);eassumption].
+Qed.
+Lemma mapped_identical {T} (f:T->T) xs : Forall (fun x=>f x=x) xs -> map f xs=xs.
+Proof. induction 1;cbn;f_equal;assumption. Qed.
+
+
+Lemma forget_inclusion p : Ordinary.forget (Current.include_formula p)=p.
+Proof. induction p;cbn;f_equal;auto. Qed.
+
+Theorem conservative G D H p :
+  source_context G -> Forall (fun t=>plL t=true) D ->
+  Forall (fun q => Current.Base.ltyped G D q LProp) H ->
+  Current.Base.ltyped G D p LProp ->
+  (Current.F.fderiv G D (map Current.include_formula H) (Current.include_formula p)
+   <-> Current.Base.deriv G D H p).
+Proof.
+ intros PG PD PH P;split; [|apply Current.actual_fpl;assumption].
+ intro target. pose proof (retract_derivation _ _ _ _ target) as erased.
+ assert (VG:map vtype G=G) by (apply mapped_identical; eapply Forall_impl;[|exact PG];auto using fixed_vtype).
+ assert (LD:map kind D=D) by (apply mapped_identical; eapply Forall_impl;[|exact PD];auto using fixed_kind).
+ assert (VH:map formula (map Current.include_formula H)=map Current.include_formula H).
+ { apply mapped_identical. rewrite Forall_map. eapply Forall_impl;[|exact PH].
+   intros q Q;apply (fixed_formula _ _ _ _ (Current.formed _ _ _ _ Q) PG). }
+ rewrite VG,LD,VH, (fixed_formula _ _ _ _ (Current.formed _ _ _ _ P) PG) in erased.
+ pose proof (Ordinary.forget_derivation _ _ _ _ erased) as base.
+ rewrite forget_inclusion,map_map in base.
+ replace (map (fun x => Ordinary.forget (Current.include_formula x)) H) with H in base.
+ - exact base.
+ - symmetry. apply mapped_identical,Forall_forall;intros;apply forget_inclusion.
+Qed.
+
+Theorem ground_consistency : ~Current.F.fderiv [] [] []
+  (Current.Native.PEqC TObs (Halt VTru) (Halt VFls)).
+Proof.
+ intro proof. apply Ordinary.distinct_halts. exact (retract_derivation _ _ _ _ proof).
+Qed.
+Print Assumptions conservative.
+Print Assumptions ground_consistency.
+
+From Revive.FreshParam Require Import CtxEquiv.
+From Revive.FreshParam.Codexv2.Research.Boundary Require DeadAllocation.
+
+(* Actual allocation may discard its result. The shared deduction rules
+   also admit the interpretation in which allocation signals an error. *)
+Theorem unused_allocation_underivable :
+  ctx_equiv FPL [] (New TBool (Halt VTru)) (Halt VTru) TObs /\
+  ~Current.F.fderiv [] [] []
+    (Current.Native.PEqC TObs (New TBool (Halt VTru)) (Halt VTru)).
+Proof.
+  split.
+  { exact (DeadAllocation.contextually_sound [] TObs (New TBool (Halt VTru))
+      (T_New _ _ _ _ _ _ eq_refl (T_Halt _ _ _ _ (T_True _ _ _)))). }
+  intro proof.
+  pose proof (Ordinary.forget_derivation _ _ _ _ (retract_derivation _ _ _ _ proof)) as D.
+  change (Current.Base.deriv [] [] [] (Current.Base.PEqC TObs Err (Halt VTru))) in D.
+  pose proof (Adequacy.adequacy [] TObs Err (Halt VTru) (T_Err PL [] [] TObs eq_refl)
+    (T_Halt _ _ _ _ (T_True _ _ _)) D) as [_ [_ clients]].
+  destruct (clients _ (CT_Hole PL [] TObs)) as [_ errors].
+  assert (E : errs Err) by (exists [];constructor).
+  destruct (proj1 errors E) as [heap run]. cbn [cplug] in run. inversion run; subst.
+  match goal with edge : step _ (Halt _) _ _ |- _ => inversion edge end.
+Qed.
+Print Assumptions unused_allocation_underivable.

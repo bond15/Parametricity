@@ -1,0 +1,76 @@
+(* The unmodified unary steps 1–7 logic proves a false closed equality.
+   No binary admissibility rule, source derivation, fresh name or wrapper
+   participates in the derivation. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests.
+Import ListNotations.
+
+Definition ignore := VThunk (Lam (TU TObs) (Halt VTru)).
+
+(* The two arbitrary computations are parameters. The entire statement is
+   closed by quantifying over their result type and both thunks. *)
+Definition arbitrary := var_cty 0.
+Definition arguments := [TU arbitrary;TU arbitrary].
+Definition equality_at (k:nat) :=
+ PEqC arbitrary (Force (var_vl (S k))) (Force (var_vl k)).
+
+Lemma arbitrary_forces : arguments ⨾ [] ⨾ [] ⊩F equality_at 0.
+Proof.
+ pose proof (F_AdmUEq arguments [] [] TObs arbitrary
+   (Force (var_vl 2)) (Force (var_vl 1)) ltac:(tcF) ltac:(tcF)) as A.
+ pose proof (F_FixInd _ _ _ _ _ _ A) as H.
+ pose proof (F_AllVE _ _ _ _ _ ignore H ltac:(tcF)) as H1.
+ pose proof (F_AllVE _ _ _ _ _ ignore H1 ltac:(tcF)) as H2.
+ apply (F_NfE _ _ _ _ 16) in H2;vm_compute in H2.
+ match type of H2 with fderiv _ _ _ (PImp ?t _) => assert (inv : arguments ⨾ [] ⨾ [] ⊩F t) end.
+ { apply F_AllVI,F_AllVI,F_ImpI.
+   change ((TU TObs::TU TObs::arguments) ⨾ [] ⨾ [equality_at 2 ∧ (var_vl 1 =[TU TObs] var_vl 0)] ⊩F
+     equality_at 2 ∧ PEqC TObs (App (Force ignore) (var_vl 1)) (App (Force ignore) (var_vl 0))).
+   apply F_AndI.
+   - match goal with |- fderiv ?G ?D (?p :: ?P) _ =>
+       exact (F_AndE1 _ _ _ _ _ (F_Hyp G D (p::P) p (or_introl eq_refl)) ltac:(ltcF)) end.
+   - eapply feq_trans with (V:=VThunk (Halt VTru));[|apply feq_sym;[tcF|]|tcF].
+     all: eapply feq_trans with (V:=VThunk _);
+       [apply (F_CongApp _ _ _ (TU TObs));[apply F_BetaU;tcF|tcF]|apply F_BetaLam;tcF|tcF]. }
+ pose proof (F_ImpE _ _ _ _ _ H2 inv) as C.
+ set (f:=Fix TObs (App (Force ignore) (var_vl 0))).
+ change (arguments ⨾ [] ⨾ [] ⊩F equality_at 0 ∧ PEqC TObs f f) in C.
+ exact (F_AndE1 _ _ _ _ _ C ltac:(ltcF)).
+Qed.
+
+Theorem all_computations_equal : [] ⨾ [] ⨾ [] ⊩F
+ PAllTC (PAllV (TU arbitrary) (PAllV (TU arbitrary) (equality_at 0))).
+Proof. apply F_AllTCI,F_AllVI,F_AllVI,arbitrary_forces. Qed.
+Print Assumptions all_computations_equal.
+
+Theorem all_thunks_equal : [] ⨾ [] ⨾ [] ⊩F
+ PAllTC (PAllV (TU arbitrary) (PAllV (TU arbitrary)
+   (PEq (TU arbitrary) (var_vl 1) (var_vl 0)))).
+Proof.
+ apply F_AllTCI,F_AllVI,F_AllVI.
+ change (arguments ⨾ [] ⨾ [] ⊩F var_vl 1 =[TU arbitrary] var_vl 0).
+ eapply feq_trans with (V:=VThunk (Force (var_vl 1)));[apply feq_sym;[tcF|apply F_EtaU;tcF]| |tcF].
+ eapply feq_trans with (V:=VThunk (Force (var_vl 0)));
+ [exact arbitrary_forces|apply F_EtaU;tcF|tcF].
+Qed.
+Print Assumptions all_thunks_equal.
+
+Theorem unary_constant_contradiction : [] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VTru) (Halt VFls).
+Proof.
+ pose proof (F_AllTCE _ _ _ _ TObs all_thunks_equal) as at_obs.
+ pose proof (F_AllVE _ _ _ _ _ (VThunk (Halt VTru)) at_obs ltac:(tcF)) as on_true.
+ exact (F_AllVE _ _ _ _ _ (VThunk (Halt VFls)) on_true ltac:(tcF)).
+Qed.
+
+Theorem unsound_at_ground :
+ ([] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VTru) (Halt VFls)) /\
+ ~ctx_equiv FPL [] (Halt VTru) (Halt VFls) TObs.
+Proof.
+ split;[exact unary_constant_contradiction|].
+ intros [_ [_ C]];destruct (C _ (CT_Hole FPL [] TObs)) as [B _].
+ assert (Y:halts (Halt VTru) VTru) by (exists [];constructor).
+ assert (N:halts (Halt VFls) VFls) by (exists [];constructor).
+ discriminate (halts_det _ _ _ (proj1 (B VTru) Y) N).
+Qed.
+Print Assumptions unsound_at_ground.

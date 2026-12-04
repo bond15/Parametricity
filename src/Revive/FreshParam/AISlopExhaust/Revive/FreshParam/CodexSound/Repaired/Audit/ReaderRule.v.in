@@ -1,0 +1,69 @@
+(* A decoder with the left key captured in the common logical context.
+   The right key is arbitrary.  The two uses keep its input fixed. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload.
+Import ListNotations.
+
+Definition keys := [key; key].
+Definition related_keys :=
+  app2 (PRCase TBool TBool any_pair) (var_vl 1) (var_vl 0).
+Definition reader := ren_cm id id shift inspect.
+Definition use c b := App (administrative
+  (App (administrative (TAppV (administrative reader) TBool)) c)) b.
+
+Lemma read_against_fixed_right H b :
+  keys ⨾ [] ⨾ H ⊩F appC (relCF (TAllV body_type) eqEnv) reader reader ->
+  keys ⨾ [] ⨾ H ⊩F related_keys ->
+  keys ⨾ [] ⨾ H ⊩F PEqC TObs
+    (use (var_vl 1) (if b : bool then VTru else VFls))
+    (use (var_vl 0) VTru).
+Proof.
+  intros I K.
+  apply (F_NfE _ _ _ _ 24) in I; vm_compute in I.
+  pose proof (F_AllTVE _ _ _ _ TBool I) as I1.
+  pose proof (F_AllTVE _ _ _ _ TBool I1) as I2.
+  pose proof (F_AllLE _ _ _ _ _ any_pair I2 ltac:(ltcF)) as R.
+  pose proof (F_AllVE _ _ _ _ _ (var_vl 1) R ltac:(tcF)) as K1.
+  pose proof (F_AllVE _ _ _ _ _ (var_vl 0) K1 ltac:(tcF)) as K2.
+  apply (F_NfE _ _ _ _ 24) in K2; vm_compute in K2.
+  pose proof (F_ImpE _ _ _ _ _ K2 K) as J.
+  destruct b.
+  - pose proof (F_AllVE _ _ _ _ _ VTru J ltac:(tcF)) as X.
+    pose proof (F_AllVE _ _ _ _ _ VTru X ltac:(tcF)) as Y.
+    apply (F_NfE _ _ _ _ 24) in Y; vm_compute in Y.
+    exact (F_ImpE _ _ _ _ _ Y (F_Refl keys [] H TBool VTru ltac:(tcF))).
+  - pose proof (F_AllVE _ _ _ _ _ VFls J ltac:(tcF)) as X.
+    pose proof (F_AllVE _ _ _ _ _ VTru X ltac:(tcF)) as Y.
+    apply (F_NfE _ _ _ _ 24) in Y; vm_compute in Y.
+    exact (F_ImpE _ _ _ _ _ Y (F_Refl keys [] H TBool VTru ltac:(tcF))).
+Qed.
+
+Lemma left_read H b : keys ⨾ [] ⨾ H ⊩F PEqC TObs
+  (use (var_vl 1) (if b : bool then VTru else VFls)) (Halt (if b then VTru else VFls)).
+Proof.
+  destruct b; unfold use,administrative,reader,inspect;
+    cbn [ren_cm ren_vl ren_cty ren_vty].
+  all: repeat (eapply comp_trans;
+      [beta_step|cbn [vsubst1 tsubstV subst_cm subst_vl subst_vty subst_cty]|tcF]).
+  all: apply F_Refl;tcF.
+Qed.
+
+Theorem pair_from_reader H :
+  keys ⨾ [] ⨾ (related_keys :: H) ⊩F appC (relCF (TAllV body_type) eqEnv) reader reader ->
+  keys ⨾ [] ⨾ H ⊩F related_keys ⇒ result.
+Proof.
+  intro I. apply F_ImpI.
+  pose proof (F_Hyp keys [] (related_keys::H) related_keys (or_introl eq_refl)) as K.
+  pose proof (read_against_fixed_right _ true I K) as T.
+  pose proof (read_against_fixed_right _ false I K) as F.
+  eapply comp_trans with (y:=use (var_vl 1) VTru).
+  - eapply feq_sym; [tcF|exact (left_read _ true)].
+  - eapply comp_trans; [exact T| |tcF].
+    eapply comp_trans with (y:=use (var_vl 1) VFls).
+    + eapply feq_sym; [tcF|exact F].
+    + exact (left_read _ false).
+    + tcF.
+  - tcF.
+Qed.
+Print Assumptions pair_from_reader.

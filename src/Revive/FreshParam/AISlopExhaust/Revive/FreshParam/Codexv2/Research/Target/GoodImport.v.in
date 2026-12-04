@@ -1,0 +1,116 @@
+(* A generative inhabitant of the Church type satisfies its internal
+   relational interpretation at the name PER. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HAdm OblTests.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition S := TCase TBool.
+Definition X0 := var_vty 0.
+Definition uenv := HEnv (fun _ => S) (fun _ => S)
+  (fun _ => eqR S) (fun _ => eqR S) (fun _ => eqR S)
+  (fun _ => TObs) (fun _ => TObs) (fun _ => eqR (TU TObs))
+  (fun _ => eqR (TU TObs)) (fun _ => eqR (TU TObs)).
+Definition imported := subst_cm (fun _ => S) (fun _ => TObs)
+  (scons (VThunk (newF TBool)) var_vl) (Wc (FTy X0) (Force (var_vl 0))).
+Definition good := appC (Hc (FTy X0) uenv) imported imported.
+
+Definition L := var_cty 1.
+Definition R := var_cty 0.
+Definition G := [TU (TArr S R); TU (TArr S L)].
+Definition D := [CRel L R; CRel R R; CRel L L].
+Definition relation := restr L R (var_ltm 2) (var_ltm 1) (var_ltm 0).
+Definition callback (j:nat) := App (Force (var_vl j)) (var_vl 0).
+Definition leftfresh := New TBool (callback 2).
+Definition rightfresh := New TBool (callback 1).
+
+Lemma fresh_bracket P :
+  G ⨾ D ⨾ P ⊩F CRelOK L R (var_ltm 2) (var_ltm 1) (var_ltm 0) ->
+  S::G ⨾ D ⨾ map lift_vl P ⊩F appC (var_ltm 2) (callback 2) (callback 2) ->
+  S::G ⨾ D ⨾ map lift_vl P ⊩F appC (var_ltm 1) (callback 1) (callback 1) ->
+  S::G ⨾ D ⨾ map lift_vl P ⊩F appC (var_ltm 0) (callback 2) (callback 1) ->
+  G ⨾ D ⨾ P ⊩F appC (var_ltm 0) leftfresh rightfresh.
+Proof.
+ intros C LL RR LR. pose proof (F_AndE2 _ _ _ _ _ C ltac:(ltcF)) as A.
+ assert (H:G ⨾ D ⨾ P ⊩F appC relation leftfresh rightfresh).
+ { apply (F_AdmNew _ _ _ _ L R);try solve [ltcF|tcF|exact A].
+   apply (F_NfI _ _ _ _ 5). cbn [map]. change (S::G ⨾ D ⨾ map lift_vl P ⊩F
+     appC (var_ltm 2) (callback 2) (callback 2) ∧
+     appC (var_ltm 1) (callback 1) (callback 1) ∧ appC (var_ltm 0) (callback 2) (callback 1)).
+   apply F_AndI;[exact LL|apply F_AndI;assumption]. }
+ pose proof (F_NfE _ _ _ _ 5 H) as E. change (G ⨾ D ⨾ P ⊩F
+   appC (var_ltm 2) leftfresh leftfresh ∧ appC (var_ltm 1) rightfresh rightfresh ∧
+   appC (var_ltm 0) leftfresh rightfresh) in E.
+ apply (F_AndE2 _ _ _ _ _ (F_AndE2 _ _ _ _ _ E ltac:(ltcF)) ltac:(ltcF)).
+Qed.
+
+Definition related_callbacks a i j :=
+  ∀ᵥ S, var_vl 0 =[S] var_vl 0 ⇒ ∀ᵥ S, var_vl 0 =[S] var_vl 0 ⇒
+  var_vl 1 =[S] var_vl 0 ⇒ appC (var_ltm a)
+       (App (Force (var_vl (2+i))) (var_vl 1)) (App (Force (var_vl (2+j))) (var_vl 0)).
+
+Lemma call_related P a i j :
+  S::G ⨾ D ⨾ P ⊩F related_callbacks a i j ->
+  S::G ⨾ D ⨾ P ⊩F appC (var_ltm a) (callback i) (callback j).
+Proof.
+ intro H. assert (Tv:S::G ⊢Fv var_vl 0:S) by (constructor;reflexivity).
+ pose proof (F_Refl _ D P _ _ Tv) as E.
+ pose proof (F_AllVE _ _ _ _ _ _ H Tv) as H1. cbn in H1.
+ pose proof (F_ImpE _ _ _ _ _ H1 E) as H2.
+ pose proof (F_AllVE _ _ _ _ _ _ H2 Tv) as H3. cbn in H3.
+ pose proof (F_ImpE _ _ _ _ _ H3 E) as H4.
+ exact (F_ImpE _ _ _ _ _ H4 E).
+Qed.
+
+Definition inv X i :=
+  App (Force (VThunk (TAppC (Force (VThunk imported)) X))) (var_vl i).
+Ltac beta_head :=
+  lazymatch goal with
+  | |- fderiv ?g ?d ?p (PEqC ?t ?m0 ?n) =>
+    let m := eval vm_compute in m0 in
+    change (fderiv g d p (PEqC t m n));
+    lazymatch m with
+    | Force (VThunk _) => apply F_BetaU;tcF
+    | App (Lam ?A ?body) ?v => apply (F_BetaLam g d p A body v t);tcF
+    | TAppC (TLamC ?body) ?B =>
+      let ty := eval vm_compute in (inferFC (shiftC g) body) in
+      lazymatch ty with Some ?C => apply (F_BetaTC g d p body C B);tcF end
+    | App ?op ?v =>
+      let ty := eval vm_compute in (inferFV g v) in
+      lazymatch ty with Some ?A => apply (F_CongApp g d p A);[beta_head|tcF] end
+    | TAppC ?op ?B =>
+      let ty := eval vm_compute in (inferFC g op) in
+      lazymatch ty with Some (TAllC ?C) => eapply (F_CongTAppC g d p C op _ B);beta_head end
+    end
+  end.
+Ltac beta_reduce :=
+  first [solve [apply F_Refl;tcF] |
+    solve [apply F_XiNew;[ltcF|beta_reduce]] |
+    eapply ceq_trans;[tcF|beta_head|beta_reduce]].
+Lemma inv_left P : G ⨾ D ⨾ P ⊩F PEqC L (inv L 1) leftfresh.
+Proof. beta_reduce. Qed.
+Lemma inv_right P : G ⨾ D ⨾ P ⊩F PEqC R (inv R 0) rightfresh.
+Proof. beta_reduce. Qed.
+
+Theorem wrapped_key_generator_good : [] ⨾ [] ⨾ [] ⊩F good.
+Proof.
+ apply HAllC_I, HArr_I.
+ match goal with |- fderiv _ _ ?forms _ => set (P:=forms) end.
+ change (G ⨾ D ⨾ P ⊩F appC (var_ltm 0) (inv L 1) (inv R 0)).
+ unfold appC.
+ eapply (rel_subst_l G D P (var_ltm 0) (TU L) (TU R) (VThunk leftfresh)); [ltcF|tcF|apply feq_sym;[tcF|apply inv_left]|].
+ eapply (rel_subst_r G D P (var_ltm 0) (TU L) (TU R) _ (VThunk rightfresh)); [ltcF|tcF|apply feq_sym;[tcF|apply inv_right]|].
+ apply fresh_bracket.
+ - apply F_Hyp. subst P. vm_compute. tauto.
+ - apply call_related. subst P. match goal with |- fderiv ?g ?d ?p _ =>
+      let h:=eval cbv in (nth 2 p PTrue) in
+      exact (F_NfE g d p h 6 (F_Hyp g d p h ltac:(vm_compute;tauto))) end.
+ - apply call_related. subst P. match goal with |- fderiv ?g ?d ?p _ =>
+      let h:=eval cbv in (nth 1 p PTrue) in
+      exact (F_NfE g d p h 6 (F_Hyp g d p h ltac:(vm_compute;tauto))) end.
+ - apply call_related. subst P. match goal with |- fderiv ?g ?d ?p _ =>
+      let h:=eval cbv in (nth 0 p PTrue) in
+      exact (F_NfE g d p h 6 (F_Hyp g d p h ltac:(vm_compute;tauto))) end.
+Qed.
+Print Assumptions wrapped_key_generator_good.

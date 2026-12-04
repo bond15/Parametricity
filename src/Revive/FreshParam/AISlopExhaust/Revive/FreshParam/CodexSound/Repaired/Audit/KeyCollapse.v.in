@@ -1,0 +1,16 @@
+(* Reflexivity followed by value identity extension at the thunked reader type. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload.
+From Revive.FreshParam Require Export ReaderRule.
+Import ListNotations.
+
+Theorem pair_at_total_implies_ground H : keys ⨾ [] ⨾ H ⊩F related_keys ⇒ result.
+Proof.
+  apply pair_from_reader.
+  eapply F_IffE2.
+  - exact (F_IdExtV keys [] (related_keys :: H) (TU (TAllV body_type))
+             (VThunk reader) (VThunk reader) eq_refl ltac:(tcF) ltac:(tcF)).
+  - ltcF.
+  - apply F_Refl; tcF.
+Qed.
+Print Assumptions pair_at_total_implies_ground.

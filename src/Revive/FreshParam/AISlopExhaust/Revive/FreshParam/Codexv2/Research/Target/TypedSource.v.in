@@ -1,0 +1,46 @@
+
+Lemma formed_formula Γ Δ Φ φ : formed Γ Δ Φ φ -> ltyped Γ Δ φ LProp.
+Proof. destruct 1; assumption. Qed.
+
+Lemma source_result :
+ (forall Σ Γ V A, PL ∣ Σ ∣ Γ ⊢v V:A -> Forall (fun A=>plV A=true) Γ -> plV A=true) /\
+ (forall Σ Γ M B, PL ∣ Σ ∣ Γ ⊢c M:B -> Forall (fun A=>plV A=true) Γ -> plC B=true).
+Proof.
+  apply typed_ind;cbn; intros;try discriminate;try reflexivity;auto.
+  - apply Forall_forall with (x:=A) in H;[assumption|eapply nth_error_In;eassumption].
+  - apply andb_true_iff;auto.
+  - apply andb_true_iff;split;auto.
+  - pose proof (H H1);cbn in *;apply andb_true_iff in H2;tauto.
+  - apply H. unfold shiftV. rewrite Forall_map; eapply Forall_impl;[|exact H0]. intros;rewrite (proj1 pl_ren);auto.
+  - apply (proj2 pl_subst);[apply (okS_instV PL);assumption|apply H;assumption].
+  - apply H. unfold shiftC. rewrite Forall_map; eapply Forall_impl;[|exact H0]. intros;rewrite (proj1 pl_ren);auto.
+  - apply (proj2 pl_subst);[apply (okS_instC PL);assumption|apply H;assumption].
+  - apply H0. pose proof (H H1) as HP. cbn in HP. apply andb_true_iff in HP as [HA HB]. repeat constructor;assumption.
+Qed.
+
+Definition value_pl := proj1 source_result.
+Definition comp_pl := proj2 source_result.
+
+Lemma formed_raw Γ Δ Φ φ : formed Γ Δ Φ φ -> Raw.deriv Γ Δ Φ φ.
+Proof.
+ (* replay raw *)
+Qed.
+
+Lemma formed_archived Γ Δ Φ φ : formed Γ Δ Φ φ -> PLLogic.deriv Γ Δ Φ φ.
+Proof.
+ Ltac recover_types := repeat match goal with
+ | h:formed _ _ _ (PEqC _ _ _) |- _ =>
+       let f := fresh in pose proof (formed_formula _ _ _ _ h) as f;clear h;inversion f;subst;clear f
+ | h:formed _ _ _ (PEq _ _ _) |- _ =>
+       let f := fresh in pose proof (formed_formula _ _ _ _ h) as f;clear h;inversion f;subst;clear f
+ | h:formed _ _ _ (PAdm _ _ _) |- _ =>
+       let f := fresh in pose proof (formed_formula _ _ _ _ h) as f;clear h;inversion f;subst;clear f
+ | h:PL ∣ _ ∣ _ ⊢v VThunk _ : TU _ |- _ => inversion h;subst;clear h
+ end.
+ (* replay typed *)
+Qed.
+
+From Revive.FreshParam Require Import HMain.
+Theorem translate_typed_current Γ Δ Φ φ : formed Γ Δ Φ φ -> SND Γ Δ Φ φ.
+Proof. intro H;apply sound,formed_archived,H. Qed.
+Print Assumptions translate_typed_current.

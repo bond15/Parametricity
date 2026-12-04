@@ -1,0 +1,57 @@
+(* A fresh-symbol allocator at a fixed result type.  The argument evaluates
+   its callback on a fresh symbol for the abstract type. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload.
+Import ListNotations.
+
+Definition X := var_vty 0.
+Definition consumer A := TU (TArr (TCase A) TObs).
+Definition allocator_type := TAllV (TArr (consumer X) TObs).
+Definition allocator := TLamV (Lam (consumer X)
+    (New X (App (Force (var_vl 1)) (var_vl 0)))).
+Definition callback b := VThunk (Lam key (Halt b)).
+Definition run_callback b k := App (Force (callback b)) k.
+Definition invoke_allocator b :=
+  App (administrative (TAppV (administrative allocator) TBool)) (callback b).
+Definition between :=
+  app2 (PRCase TBool TBool any_pair) (var_vl 1) (var_vl 0).
+
+Lemma callback_constant G H b k :
+  (b=VTru \/ b=VFls) -> G ⊢Fv k:key ->
+  G ⨾ [] ⨾ H ⊩F PEqC TObs (run_callback b k) (Halt b).
+Proof.
+  intros [-> | ->] K; unfold run_callback,callback.
+  all: eapply comp_trans; [apply F_CongApp with (A:=key); [apply F_BetaU;tcF|exact K]| |].
+  all: try solve [apply F_BetaLam; [tcF|exact K]].
+  all: eapply T_App; [apply T_Force,T_Thunk,T_Lam; [exact I|apply T_Halt;constructor]|exact K].
+Qed.
+
+Theorem calls_from_generator H :
+  ([] ⨾ [] ⨾ H ⊩F appC (relCF allocator_type eqEnv) allocator allocator) ->
+  ([key;key] ⨾ [] ⨾ map lift_vl (map lift_vl H) ⊩F between ⇒ result) ->
+  [] ⨾ [] ⨾ H ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls).
+Proof.
+  intros Self Empty.
+  apply (F_NfE _ _ _ _ 24) in Self; vm_compute in Self.
+  pose proof (F_AllTVE _ _ _ _ TBool Self) as T1.
+  pose proof (F_AllTVE _ _ _ _ TBool T1) as T2.
+  pose proof (F_AllLE _ _ _ _ _ any_pair T2 ltac:(ltcF)) as R.
+  pose proof (F_AllVE _ _ _ _ _ (callback VTru) R ltac:(tcF)) as C1.
+  pose proof (F_AllVE _ _ _ _ _ (callback VFls) C1 ltac:(tcF)) as C2.
+  apply (F_NfE _ _ _ _ 24) in C2; vm_compute in C2.
+  assert (Callbacks : [] ⨾ [] ⨾ H ⊩F
+    PAllV key (PAllV key (between ⇒ PEqC TObs (run_callback VTru (var_vl 1))
+                                               (run_callback VFls (var_vl 0))))).
+  { apply F_AllVI,F_AllVI,F_ImpI.
+    pose proof (weaken _ _ _ _ Empty (between :: map lift_vl (map lift_vl H))
+      ltac:(intros a Ha; right; exact Ha)) as Empty'.
+    pose proof (F_ImpE _ _ _ _ _ Empty' (F_Hyp [key;key] [] (between :: map lift_vl (map lift_vl H)) between (or_introl eq_refl))) as E.
+    eapply comp_trans; [apply callback_constant; [auto|tcF]| |tcF].
+    eapply comp_trans; [exact E| |tcF].
+    apply feq_sym; [tcF|apply callback_constant; [auto|tcF]]. }
+  pose proof (F_ImpE _ _ _ _ _ C2 Callbacks) as Result.
+  change ([] ⨾ [] ⨾ H ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls)) in Result.
+  exact Result.
+Qed.
+Print Assumptions calls_from_generator.

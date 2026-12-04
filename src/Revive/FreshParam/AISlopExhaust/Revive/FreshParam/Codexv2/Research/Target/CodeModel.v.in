@@ -1,0 +1,101 @@
+(* A Boolean certificate attached to every computational type variable gives a nonparametric interpretation of its universal binder. CodeModel.tagged_specialization shows why the uniformity of a native generic import fails in this interpretation. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain GoodImport.
+Import ListNotations.
+Open Scope prop_scope.
+
+Fixpoint codeV A := match A with
+| var_vty i=>var_vty i | TBool=>TBool | TOSum=>TOSum
+| TCase A=>TCase(codeV A) | TProd A B=>TProd (codeV A) (codeV B) | TU B=>TU (codeC B) end
+with codeC B := match B with
+| var_cty i=>var_cty i | TObs=>TObs | TArr A B=>TArr (codeV A)(codeC B)
+| TAllV B=>TAllV (codeC B) | TAllC B=>TAllC (TArr TBool (codeC B)) end.
+Fixpoint codeL T := match T with
+| LProp=>LProp | LArrV A T=>LArrV (codeV A) (codeL T) | LArrL s t=>LArrL (codeL s)(codeL t) end.
+Record args := Env { bits:nat->vl; values:nat->vl; symbols:nat->ltm; alpha:nat->vty; beta:nat->cty }.
+Definition annV e A:=subst_vty (alpha e) (beta e) (codeV A).
+Definition annC e B:=subst_cty (alpha e) (beta e) (codeC B).
+Definition annL e T:=subst_lty (alpha e) (beta e) (codeL T).
+Definition flag e B := match B with var_cty i=>bits e i | TArr _ _=>VTru | _=>VFls end.
+Definition bindv e := Env (fun i=>ren_vl id id shift (bits e i)) (up_vl_vl(values e))
+  (fun i=>lift_vl(symbols e i)) (alpha e) (beta e).
+Definition bindl e := Env (bits e) (values e) (up_ltm_ltm (symbols e)) (alpha e) (beta e).
+Definition bindV e := Env (up_vty_vl(bits e)) (up_vty_vl(values e)) (up_vty_ltm(symbols e)) (up_vty_vty(alpha e)) (up_vty_cty(beta e)).
+Definition bindC e := Env (scons (var_vl 0) (fun i=>ren_vl id shift shift (bits e i)))
+  (fun i=>ren_vl id shift shift (values e i)) (fun i=>ren_ltm id shift shift id (symbols e i))
+  (up_cty_vty(alpha e)) (up_cty_cty(beta e)).
+Fixpoint val e v := match v with
+| var_vl x=>values e x | VTru=>VTru | VFls=>VFls | VPair u w=>VPair (val e u)(val e w)
+| VThunk m=>VThunk(prog e m) | VName i=>VName i | VInj c v=>VInj (val e c)(val e v) end
+with prog e m := match m with
+| Force v=>Force(val e v) | Lam A m=>Lam (annV e A)(prog (bindv e) m)
+| App m v=>App (prog e m)(val e v) | TLamV m=>TLamV(prog (bindV e) m)
+| TAppV m A=>TAppV (prog e m)(annV e A)
+| TLamC m=>TLamC(Lam TBool (prog (bindC e) m))
+| TAppC m B=>App (TAppC (prog e m)(annC e B)) (flag e B)
+| RecB v m n=>RecB (val e v)(prog e m)(prog e n)
+| RecProd v m=>RecProd (val e v)(prog (bindv(bindv e)) m)
+| Halt v=>Halt(val e v) | Err=>Err | Fix B m=>Fix (annC e B)(prog (bindv e) m)
+| New A m=>New (annV e A)(prog (bindv e) m)
+| RecOSum c v m n=>RecOSum (val e c)(val e v)(prog (bindv e) m)(prog e n) end.
+Fixpoint formula e p := match p with
+| var_ltm i=>symbols e i | LLamV A p=>LLamV (annV e A)(formula (bindv e) p)
+| LAppV p v=>LAppV (formula e p)(val e v) | LLamL T p=>LLamL (annL e T)(formula(bindl e)p)
+| LAppL p q=>LAppL (formula e p)(formula e q) | PEq A v w=>PEq(annV e A)(val e v)(val e w)
+| PImp p q=>PImp (formula e p)(formula e q)
+| PAllV A p=>PAllV (annV e A)(formula(bindv e)p) | PAllL T p=>PAllL (annL e T)(formula(bindl e)p)
+| PAllTV p=>PAllTV (formula(bindV e)p) | PAllTC p=>PAllTC (PAllV TBool (formula(bindC e)p))
+| PAdm B C p=>PAdm (annC e B)(annC e C)(formula e p)
+| PRCase A B p=>PRCase (annV e A)(annV e B)(formula e p) end.
+
+Definition root := Env (fun _=>VFls) var_vl var_ltm var_vty var_cty.
+Definition U := TAllC TObs.
+Definition cap := TU U.
+Definition Henv := HEnv var_vty var_vty (fun i=>eqR(var_vty i))(fun i=>eqR(var_vty i))(fun i=>eqR(var_vty i))
+ var_cty var_cty (fun i=>eqR(TU(var_cty i)))(fun i=>eqR(TU(var_cty i)))(fun i=>eqR(TU(var_cty i))).
+Definition generic := PAllV cap (appC (Hc U Henv) (Wc U (Force (var_vl 0))) (Wc U (Force (var_vl 0)))).
+Definition oracle := VThunk (TLamC (Lam TBool (Halt (var_vl 0)))).
+Lemma oracle_type : [] ⊢Fv oracle : codeV cap. Proof. tcF. Qed.
+
+Lemma code_ren :
+ (forall A a b, codeV(ren_vty a b A)=ren_vty a b(codeV A)) /\
+ (forall T a b, codeC(ren_cty a b T)=ren_cty a b(codeC T)).
+Proof. apply vty_cty_ind;intros;cbn;unfold_ups;cbn;f_equal;auto;f_equal;auto. Qed.
+Lemma code_typ :
+ (forall A a b, codeV(subst_vty a b A)=subst_vty (funcomp codeV a)(funcomp codeC b)(codeV A)) /\
+ (forall T a b, codeC(subst_cty a b T)=subst_cty (funcomp codeV a)(funcomp codeC b)(codeC T)).
+Proof.
+ apply vty_cty_ind;intros;cbn;f_equal;auto.
+ - rewrite H. apply ext_cty;[intros [|i]|intro i];unfold_ups;cbn;try reflexivity;apply code_ren.
+ - f_equal. rewrite H. apply ext_cty;[intro i|intros [|i]];unfold_ups;cbn;try reflexivity;apply code_ren.
+Qed.
+Lemma tagged_specialization : [] ⨾ [] ⨾ [] ⊩F formula root generic ->
+ [] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VFls) (Halt VTru).
+Proof.
+ intros H. pose proof (F_AllVE _ _ _ _ _ oracle H oracle_type) as K.
+ pose proof (F_NfE _ _ _ _ 12 K) as L.
+ set (A:=eqR (TU TObs)); pose proof (FL_eqR [] [] (TU TObs)) as form;fold A in form.
+ pose proof (eqR_PER [] [] [] (TU TObs)) as per;fold A in per.
+ pose proof (CRelOK_eqR [] [] [] TObs) as adm;fold A in adm.
+ pose proof (F_AndI _ _ _ _ _ per adm) as pc;fold (PERC TObs A) in pc.
+ pose proof (PER_resp _ _ _ _ _ form per) as resp.
+ pose proof (F_AllTCE _ _ _ _ TObs L) as L1.
+ pose proof (F_AllVE _ _ _ _ _ VFls L1 ltac:(constructor)) as L2.
+ pose proof (F_AllLE _ _ _ _ _ A L2 form) as L3.
+ pose proof (F_ImpE _ _ _ _ _ L3 pc) as L4.
+ pose proof (F_AllTCE _ _ _ _ TObs L4) as L5.
+ pose proof (F_AllVE _ _ _ _ _ VTru L5 ltac:(constructor)) as L6.
+ pose proof (F_AllLE _ _ _ _ _ A L6 form) as L7.
+ pose proof (F_ImpE _ _ _ _ _ L7 pc) as L8.
+ pose proof (F_AllLE _ _ _ _ _ A L8 form) as L9.
+ pose proof (F_ImpE _ _ _ _ _ L9 resp) as L10.
+ pose proof (F_ImpE _ _ _ _ _ L10 adm) as mixed.
+ let T:=type of mixed in let T':=eval vm_compute in T in change T' in mixed.
+ match type of mixed with fderiv _ _ _ (PEq (TU TObs) (VThunk ?m) (VThunk ?n)) =>
+   assert (Ml:[] ⨾ [] ⨾ [] ⊩F PEqC TObs m (Halt VFls)) by beta_reduce;
+   assert (Nr:[] ⨾ [] ⨾ [] ⊩F PEqC TObs n (Halt VTru)) by beta_reduce;
+   eapply ceq_trans with (N:=m);[tcF|apply ceq_sym;[tcF|exact Ml]|];
+   eapply ceq_trans with (N:=n);[tcF|exact mixed|exact Nr] end.
+Qed.
+Print Assumptions tagged_specialization.

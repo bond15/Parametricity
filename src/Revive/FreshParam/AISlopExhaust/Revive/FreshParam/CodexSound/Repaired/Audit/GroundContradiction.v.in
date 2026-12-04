@@ -1,0 +1,17 @@
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload KeyCollapse Allocation.
+Import ListNotations.
+
+Theorem repaired_rules_equate_distinct_halts :
+  ([] ⨾ [] ⨾ [] ⊩F PEqC TObs (Halt VTru) (Halt VFls)) /\
+  ~ctx_equiv FPL [] (Halt VTru) (Halt VFls) TObs.
+Proof.
+  split.
+  - exact (allocator_collapse pair_at_total_implies_ground).
+  - intros [_ [_ test]].
+    destruct (test _ (CT_Hole FPL [] TObs)) as [same _].
+    assert (L : halts (Halt VTru) VTru) by (exists []; constructor).
+    assert (R : halts (Halt VFls) VFls) by (exists []; constructor).
+    discriminate (halts_det _ _ _ (proj1 (same VTru) L) R).
+Qed.
+Print Assumptions repaired_rules_equate_distinct_halts.

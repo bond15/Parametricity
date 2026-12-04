@@ -1,0 +1,49 @@
+(* A fresh-symbol allocator at a fixed result type.  The argument evaluates
+   its callback on a fresh symbol for the abstract type. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload.
+From Revive.FreshParam Require Export GeneratorRule.
+Import ListNotations.
+
+Theorem allocator_calls_equal :
+  (forall H, [key;key] ⨾ [] ⨾ H ⊩F between ⇒ result) ->
+  [] ⨾ [] ⨾ [] ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls).
+Proof.
+  intro Empty.
+  assert (Self : [] ⨾ [] ⨾ [] ⊩F appC (relCF allocator_type eqEnv) allocator allocator).
+  { eapply F_IffE2;
+    [exact (F_IdExtV [] [] [] (TU allocator_type) (VThunk allocator) (VThunk allocator)
+              eq_refl ltac:(tcF) ltac:(tcF))|ltcF|apply F_Refl; tcF]. }
+  exact (calls_from_generator [] Self (Empty [])).
+Qed.
+Print Assumptions allocator_calls_equal.
+
+Lemma allocation_returns H b :
+  (b=VTru \/ b=VFls) ->
+  [] ⨾ [] ⨾ H ⊩F PEqC TObs (invoke_allocator b) (Halt b).
+Proof.
+  intros B; destruct B as [-> | ->]; unfold invoke_allocator,administrative,allocator,callback.
+  all: repeat (eapply comp_trans; [beta_step|
+     cbn [vsubst1 tsubstV subst_cm subst_vl subst_vty subst_cty]|tcF]).
+  all: match goal with |- _ ⨾ _ ⨾ _ ⊩F PEqC _ _ (Halt ?bit) =>
+    eapply comp_trans with (y:=New TBool (Halt bit)); [eapply F_XiNew;
+      [ltcF|apply callback_constant; [auto|tcF]]|exact (F_NewDrop [] [] H TBool (Halt bit) TObs ltac:(tcF))|tcF] end.
+Qed.
+
+Theorem collapse_from_calls H :
+  ([] ⨾ [] ⨾ H ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls)) ->
+  [] ⨾ [] ⨾ H ⊩F result.
+Proof.
+  intro Result.
+  eapply comp_trans with (y:=invoke_allocator VTru); [apply feq_sym; [tcF|apply allocation_returns;auto]| |tcF].
+  eapply comp_trans; [exact Result|apply allocation_returns;auto|tcF].
+Qed.
+
+Theorem allocator_collapse :
+  (forall H, [key;key] ⨾ [] ⨾ H ⊩F between ⇒ result) ->
+  [] ⨾ [] ⨾ [] ⊩F result.
+Proof.
+  intro Empty. apply collapse_from_calls, allocator_calls_equal, Empty.
+Qed.
+Print Assumptions allocator_collapse.

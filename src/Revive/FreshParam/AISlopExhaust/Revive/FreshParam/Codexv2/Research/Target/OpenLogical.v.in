@@ -1,0 +1,168 @@
+(* Closing over the source variables moves their relational premises into
+   target implications. One may then instantiate them at any target
+   values for which the premises are provable. *)
+From Stdlib Require Import List Lia PeanoNat.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain PolymorphicBoundary InputTypes Positive WrapperActions.
+Import ListNotations.
+Open Scope prop_scope.
+
+Lemma enter_value e en v : instP_vl (trP2 e (eV en)) v = trP2 e (enV en v).
+Proof.
+ unfold instP_vl. apply trP2_sub. unfold leq.
+ cbn [lsub eV enV lvv lvc lpv lpc lsv lsl];repeat split;(intros [|?]||intros ?);
+ rewrite ?instId'_vty,?instId'_cty;try reflexivity;cbn [scons];
+ unfold lift_vl;rewrite ?renSubst_ltm,?renSubst_vl;first [apply idSubst_ltm|apply idSubst_vl];intros;reflexivity.
+Qed.
+Lemma use_native G D P A φ en v : G ⊢Fv v:tyV en A ->
+ G ⨾ D ⨾ P ⊩F app2 (Hv A (dE en)) v v ->
+ G ⨾ D ⨾ P ⊩F trP2 (∀ᵥ A, φ) en ->
+ G ⨾ D ⨾ P ⊩F trP2 φ (enV en v).
+Proof.
+ intros Tv good H. cbn [trP2] in H.
+ pose proof (F_AllVE _ _ _ _ _ v H Tv) as all_. unfold instP_vl in all_ at 1.
+ cbn [subst_ltm] in all_. unfold app2 in all_ at 1. cbn [subst_ltm subst_vl scons] in all_.
+ rewrite ((proj1 H_subst) A _ _ _ _ _ _ (heq_instV en v)) in all_.
+ fold (instP_vl (trP2 φ (eV en)) v) in all_. rewrite enter_value in all_.
+ exact (F_ImpE _ _ _ _ _ all_ good).
+Qed.
+
+Definition input_list (vs:list vl) (tail:nat->vl) := fold_right (@scons vl) tail vs.
+Definition assigned a b ξ vs := LEnv (fun i=>var_vty(a i)) (fun i=>var_cty(b i))
+  (fun i=>eqR (var_vty (a i))) (fun i=>eqR (TU (var_cty(b i))))
+  (input_list vs (fun i=>var_vl(ξ i))) var_ltm.
+Definition good_arguments Γ G D P a b vs :=
+ Forall2 (fun A v => (G ⊢Fv v:hLV (diagonal a b) A) /\
+                       (G ⨾ D ⨾ P ⊩F app2 (Hv A (diagonal a b)) v v)) Γ vs.
+
+Theorem open_instance Γ G D P a b vs :
+ good_arguments Γ G D P a b vs ->
+ forall φ ξ, SND Γ [] [] φ -> G ⨾ D ⨾ P ⊩F trP2 φ (assigned a b ξ vs).
+Proof.
+ intro Good;induction Good as [|A v Γ vs guard rest IH].
+ - intros φ ξ Dφ. exact (Dφ _ _ _ _ _ (empty_environment G D P a b ξ)).
+ - intros φ ξ Dφ. destruct guard as [T V].
+   exact (use_native _ _ _ A φ (assigned a b ξ vs) v T V (IH (∀ᵥ A, φ) ξ (S_allVI _ _ [] A φ Dφ))).
+Qed.
+Print Assumptions open_instance.
+
+Definition replace k v i := if Nat.eqb i k then v else var_vl i.
+Lemma entry_sub A v σ : inputV A ->
+ subst_vl var_vty var_cty σ (entered A v) = entered A (subst_vl var_vty var_cty σ v).
+Proof.
+ intro S;destruct (input_shape _ S) as [->|[[i ->]|[B ->]]];cbn [entered subst_vl];try reflexivity.
+ rewrite (proj2 wrappers_subst),(proj2 WT_id);reflexivity.
+Qed.
+Lemma wrap_one k A m : inputV A ->
+ Wvar k A m=subst_cm var_vty var_cty (replace k (entered A (var_vl k))) m.
+Proof.
+ intro S. unfold Wvar. assert (one:forall v K,Wv A v K=vsubst1 K (entered A v))
+ by (destruct (input_shape _ S) as [->|[[i ->]|[B ->]]];reflexivity).
+ rewrite one;unfold vsubst1;rewrite renSubst_cm. apply ext_cm;try reflexivity.
+ intros i;unfold funcomp,swap0,replace;destruct (Nat.eqb i k);reflexivity.
+Qed.
+Fixpoint supply k Γ i := match Γ with
+| [] => var_vl i
+| A::l => if Nat.eqb i k then entered A (var_vl i) else supply (S k) l i
+end.
+Lemma earlier k Γ i : i<k -> supply k Γ i=var_vl i.
+Proof. revert k;induction Γ as [|A l IH];intros k N;cbn [supply];auto.
+ destruct (Nat.eqb_spec i k);[lia|apply IH;lia]. Qed.
+Lemma wrap_variables Γ : Forall inputV Γ -> forall k m,
+ Wvars k Γ m = subst_cm var_vty var_cty (supply k Γ) m.
+Proof.
+ intro H;induction H as [|A l HA Hl IH];intros k m;cbn [Wvars].
+ - symmetry;apply instId'_cm.
+ - rewrite IH, (wrap_one _ _ _ HA),substSubst_cm. apply ext_cm;try reflexivity.
+   intros i. unfold funcomp,replace;cbn [supply];destruct (Nat.eqb_spec i k) as [->|N];cbn [subst_vl].
+   + rewrite (entry_sub A _ _ HA). cbn [subst_vl]. rewrite earlier by lia. reflexivity.
+   + reflexivity.
+Qed.
+
+Fixpoint entries k Γ := match Γ with
+| [] => [] | A::l => entered A (var_vl k) :: entries (S k) l end.
+Lemma supply_indices Γ : forall k j,
+ supply k Γ (k+j) = input_list (entries k Γ) (fun i=>var_vl(k+length Γ+i)) j.
+Proof.
+ induction Γ as [|A l IH];intros k j;[cbn;rewrite Nat.add_0_r;reflexivity|].
+ destruct j as [|j].
+ - rewrite Nat.add_0_r. cbn [supply entries input_list fold_right scons]. rewrite Nat.eqb_refl;reflexivity.
+ - replace (k+S j) with (S k+j) by lia.
+   cbn [supply entries input_list fold_right scons].
+   destruct (Nat.eqb_spec (S k+j) k);[lia|]. rewrite IH.
+   unfold input_list. replace (fun i=>var_vl (k+length(A::l)+i)) with (fun i=>var_vl (S k+length l+i)).
+   + reflexivity.
+   + cbn [length]. rewrite Nat.add_succ_r. reflexivity.
+Qed.
+Lemma mapped_inputs (f:vl->vl) vs τ : forall i,
+ input_list (map f vs) (fun j=>f (τ j)) i=f (input_list vs τ i).
+Proof. induction vs as [|v l IH];intros [|i];unfold input_list in *;cbn [map fold_right scons];try reflexivity;apply IH. Qed.
+Definition plug Γ m := subst_cm var_vty var_cty (supply 0 Γ) m.
+Lemma original_boundary Γ B m : Forall inputV Γ -> WG Γ B m=Wc B (plug Γ m).
+Proof.
+ intro H;unfold WG,plug. rewrite (wrap_variables _ H), (proj2 wrappers_subst),(proj2 WT_id);reflexivity.
+Qed.
+Lemma actual_inputs Γ a b ξ m : tcE (assigned a b (fun i=>ξ(length Γ+i))
+ (map (ren_vl a b ξ) (entries 0 Γ))) m=ren_cm a b ξ (plug Γ (trc m)).
+Proof.
+ unfold tcE,plug;cbn [assigned lvv lvc lsv]. rewrite substRen_cm. apply ext_cm;try reflexivity.
+ intro i;unfold funcomp. replace (supply 0 Γ i) with (input_list (entries 0 Γ) (fun j=>var_vl(length Γ+j)) i)
+ by exact (Logic.eq_sym (supply_indices Γ 0 i)).
+ exact (mapped_inputs (ren_vl a b ξ) (entries 0 Γ) (fun j=>var_vl(length Γ+j)) i).
+Qed.
+
+Lemma supply_member Γ : forall k i A, nth_error Γ i=Some A ->
+ supply k Γ (k+i)=entered A (var_vl(k+i)).
+Proof.
+ induction Γ as [|V l IH];intros k [|i] A E;try discriminate.
+ - cbn in E;injection E as <-. rewrite Nat.add_0_r;cbn [supply];rewrite Nat.eqb_refl;reflexivity.
+ - cbn [supply]. destruct (Nat.eqb_spec (k+S i) k);[lia|].
+   replace (k+S i) with (S k+i) by lia;apply IH,E.
+Qed.
+Lemma entries_good Γ : Forall inputV Γ -> forall k Γbase G D P a b ξ,
+ (forall i A,nth_error Γ i=Some A -> nth_error Γbase (k+i)=Some (trV A)) ->
+ ren_ok a b ξ Γbase G ->
+ good_arguments Γ G D P a b (map (ren_vl a b ξ) (entries k Γ)).
+Proof.
+ intro S;induction S as [|A l VA Vl IH];intros k Γbase G D P a b ξ idx ren.
+ - constructor.
+ - cbn [entries map]. constructor.
+   + assert (X:Γbase ⊢Fv var_vl k:trV A).
+     { constructor;rewrite <- (Nat.add_0_r k);exact (idx 0 A eq_refl). }
+     pose proof (FTv_ren _ _ _ _ _ _ _ (entered_typed A _ _ VA X) ren) as V.
+     rewrite type_renV in V;split;[exact V|apply input_good;assumption].
+   + eapply IH;[|exact ren]. intros i B E. replace (S k+i) with (k+S i) by lia;exact (idx (S i) B E).
+Qed.
+Lemma context_indices Γ i A : nth_error Γ i=Some A -> nth_error (map trV Γ) i=Some(trV A).
+Proof. intros H;rewrite nth_error_map,H;reflexivity. Qed.
+Lemma plug_typed Γ B m : Forall inputV Γ -> map trV Γ ⊢Fc m:B -> map trV Γ ⊢Fc plug Γ m:B.
+Proof.
+ intros S T. apply typed_csubst with (Γ:=map trV Γ);[|exact T].
+ intros i A E. rewrite nth_error_map in E;destruct (nth_error Γ i) as [A'|] eqn:F;try discriminate;injection E as <-.
+ pose proof (supply_member Γ 0 i A' F) as key;cbn [Nat.add] in key;rewrite key.
+ apply entered_typed;[apply Forall_forall with (x:=A') in S;[exact S|eapply nth_error_In;eassumption]|constructor;apply context_indices,F].
+Qed.
+
+Lemma plugged_uniform Γ B m n : Forall inputV Γ -> SND Γ [] [] (PEqC B m n) ->
+ uniform B (map trV Γ) (plug Γ (trc m)) (plug Γ (trc n)).
+Proof.
+ intros S H G D P a b ξ ren.
+ pose proof (entries_good Γ S 0 (map trV Γ) G D P a b ξ (context_indices Γ) ren) as good.
+ pose proof (open_instance _ _ _ _ _ _ _ good (PEqC B m n) (fun i=>ξ(length Γ+i)) H) as eq.
+ set (en:=assigned a b (fun i=>ξ(length Γ+i)) (map (ren_vl a b ξ) (entries 0 Γ))).
+ change (G ⨾ D ⨾ P ⊩F appC (Hc B (diagonal a b)) (tcE en m) (tcE en n)) in eq.
+ unfold en in eq;rewrite !actual_inputs in eq;exact eq.
+Qed.
+
+From Revive.FreshParam Require Import TypedSource.
+Theorem open_positive_transfer Γ B m n :
+ Forall inputV Γ -> observable B -> Γ ⊢PLc m:B -> Γ ⊢PLc n:B ->
+ formed Γ [] [] (PEqC B m n) ->
+ map trV Γ ⨾ [] ⨾ [] ⊩F PEqC (trC B) (WG Γ B (trc m)) (WG Γ B (trc n)).
+Proof.
+ intros S Pos M N D. rewrite !original_boundary by exact S.
+ apply positive_reflection;[exact Pos|apply plug_typed;[exact S|exact (proj2 tr_typed _ _ _ _ M)]
+ |apply plug_typed;[exact S|exact (proj2 tr_typed _ _ _ _ N)]
+ |apply plugged_uniform;[exact S|apply translate_typed_current,D]].
+Qed.
+Print Assumptions open_positive_transfer.

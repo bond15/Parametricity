@@ -1,0 +1,32 @@
+(* This module checks against the archived target after F_Alloc has been
+   deleted. Its only native proof rules are XiNew and Drop. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLRules.
+Import ListNotations.
+Definition wk := ren_cm id id shift.
+Lemma lift_eq B m n : lift_vl (PEqC B m n)=PEqC B (wk m) (wk n).
+Proof. unfold lift_vl,PEqC,wk; cbn [ren_ltm ren_vl ren_vty];now rewrite rinstId'_cty. Qed.
+Lemma wk_type Γ A m B : Γ ⊢Fc m:B -> A::Γ ⊢Fc wk m:B.
+Proof. intro T;pose proof (typed_wk _ _ _ _ _ A (T_Thunk _ _ _ _ _ T)) as L;inversion L;subst;assumption. Qed.
+Theorem conditional_new Γ Δ H A B m n : TCase A::Γ ⊢Fc m:B -> TCase A::Γ ⊢Fc n:B ->
+ Γ ⨾ Δ ⨾ H ⊩F PImp (PAllV (TCase A) (PEqC B m n)) (PEqC B (New A m) (New A n)).
+Proof.
+ intros M N;apply F_ImpI,F_XiNew;[apply FL_Eq;apply T_Thunk;assumption|].
+ set (f:=PEqC B m n).
+ assert (T : TCase A::Γ ⨾ Δ ⨾ map lift_vl (PAllV (TCase A) f::H) ⊩F lift_vl (PAllV (TCase A) f)).
+ { apply F_Hyp;left;reflexivity. }
+ unfold lift_vl in T;cbn [ren_ltm ren_vty] in T;rewrite rinstId'_vty in T.
+ pose proof (F_AllVE _ _ _ _ _ (var_vl 0) T ltac:(apply T_Var;reflexivity)) as Q.
+ unfold instP_vl in Q;rewrite renSubst_ltm in Q.
+ match type of Q with _ ⨾ _ ⨾ _ ⊩F ?rhs => replace rhs with f in Q end;[exact Q|].
+ symmetry;apply idSubst_ltm;intros [|i];reflexivity.
+Qed.
+Theorem descent Γ Δ H A B m n : Γ ⊢Fc m:B -> Γ ⊢Fc n:B ->
+ TCase A::Γ ⨾ Δ ⨾ map lift_vl H ⊩F lift_vl (PEqC B m n) -> Γ ⨾ Δ ⨾ H ⊩F PEqC B m n.
+Proof.
+ intros M N L;rewrite lift_eq in L.
+ eapply feq_trans;[eapply feq_sym;[apply T_Thunk,T_New;[reflexivity|apply wk_type,M]|apply F_NewDrop,M]| |apply T_Thunk,M].
+ eapply feq_trans with (V:=VThunk (New A (wk n)));[eapply F_ImpE;[apply conditional_new;apply wk_type;assumption|apply F_AllVI,L]|apply F_NewDrop,N|apply T_Thunk,T_New;[reflexivity|apply wk_type,M]].
+Qed.
+Print Assumptions descent.

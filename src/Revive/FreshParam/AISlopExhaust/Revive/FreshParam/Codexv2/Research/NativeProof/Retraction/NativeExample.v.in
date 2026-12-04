@@ -1,0 +1,27 @@
+(* The retraction gives a non-generative interpretation of the fragment.
+   Actual FPL observations can distinguish programs that it identifies. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import OblTests.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require RetractionSyntax.
+Import ListNotations.
+
+Definition allocate_then b := New TBool (Halt b).
+
+Lemma runs b : b = VTru \/ b = VFls -> halts (allocate_then b) b.
+Proof.
+  intros [Hb | Hb]; subst b; exists [TBool]; eapply St_step; [apply S_New|constructor|apply S_New|constructor].
+Qed.
+
+Lemma typed b : b = VTru \/ b = VFls -> FPL ∣ [] ∣ [] ⊢c allocate_then b : TObs.
+Proof. intros [Hb | Hb]; subst b;apply T_New;[reflexivity|apply T_Halt,T_True|reflexivity|apply T_Halt,T_False]. Qed.
+
+Theorem retraction_forgets_native_outcomes :
+  RetractionSyntax.program (allocate_then VTru) = RetractionSyntax.program (allocate_then VFls) /\
+  ~ ctx_equiv FPL [] (allocate_then VTru) (allocate_then VFls) TObs.
+Proof.
+  split; [reflexivity|]. intros [_ [_ equiv]].
+  destruct (equiv _ (CT_Hole FPL [] TObs)) as [equiv_halts _].
+  pose proof (proj1 (equiv_halts VTru) (runs VTru (or_introl eq_refl))) as R.
+  discriminate (halts_det _ _ _ R (runs VFls (or_intror eq_refl))).
+Qed.
+Print Assumptions retraction_forgets_native_outcomes.

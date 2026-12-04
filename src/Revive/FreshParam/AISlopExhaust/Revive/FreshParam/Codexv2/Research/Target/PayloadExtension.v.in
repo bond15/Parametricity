@@ -1,0 +1,15 @@
+Lemma internal_payload_rule : fresh_payload_rule.
+Proof. intros G D P f B A C x y F X Y;exact (F_FreshPayload G D P f B A C x y F X Y). Qed.
+Theorem native_payload_transfer T B m n : good_type T -> observable B ->
+ [TU (payload_consumer T)] ⊢PLc m:B -> [TU (payload_consumer T)] ⊢PLc n:B ->
+ formed [TU (payload_consumer T)] [] [] (PEqC B m n) ->
+ map trV [TU(payload_consumer T)] ⨾ [] ⨾ [] ⊩F PEqC (trC B)
+ (WG [TU (payload_consumer T)] B (trc m)) (WG [TU (payload_consumer T)] B (trc n)).
+Proof. apply dependent_input_transfer,internal_payload_rule. Qed.
+Print Assumptions native_payload_transfer.
+
+Theorem all_native_payload_contexts Γ B m n : Forall payload_input Γ -> payload_output B ->
+ Γ ⊢PLc m:B -> Γ ⊢PLc n:B -> formed Γ [] [] (PEqC B m n) ->
+ map trV Γ ⨾ [] ⨾ [] ⊩F PEqC (trC B) (WG Γ B (trc m)) (WG Γ B (trc n)).
+Proof. apply payload_contexts,internal_payload_rule. Qed.
+Print Assumptions all_native_payload_contexts.

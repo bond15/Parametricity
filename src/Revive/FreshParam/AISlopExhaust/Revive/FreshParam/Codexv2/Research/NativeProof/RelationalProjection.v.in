@@ -1,0 +1,66 @@
+From Stdlib Require Import List Bool.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Projection.
+From Revive.FreshParam Require Export PLLogic.
+Import ListNotations.
+Open Scope prop_scope.
+
+Record compatible (e d:renv) : Prop := {
+ lv : maps vtype (vL e) (vL d); rv : maps vtype (vR e) (vR d);
+ lcomp : maps ctype (cL e) (cL d); rcomp : maps ctype (cR e) (cR d);
+ vrel : maps formula (vRel e) (vRel d); crel : maps formula (cRel e) (cRel d)
+}.
+Definition project (e:renv) := REnv
+ (fun i=>vtype (vL e i)) (fun i=>vtype (vR e i)) (fun i=>formula (vRel e i))
+ (fun i=>ctype (cL e i)) (fun i=>ctype (cR e i)) (fun i=>formula (cRel e i)).
+Lemma compatible_project e : compatible e (project e).
+Proof. constructor;intro;reflexivity. Qed.
+Lemma compatible_identity : compatible eqEnv eqEnv.
+Proof. constructor;intro;reflexivity. Qed.
+
+Local Ltac entries := destruct 1;constructor;intros [|i];
+ unfold envV,extV,extC,scons,lift_vln;cbn [vL vR vRel cL cR cRel];
+ rewrite ?rename_vtype,?rename_ctype,?ren_formula;try reflexivity;f_equal;auto.
+Lemma compatible_binders e d k : compatible e d -> compatible (envV k e) (envV k d).
+Proof. entries. Qed.
+Lemma compatible_vtype e d : compatible e d -> compatible (extV e) (extV d).
+Proof. entries. Qed.
+Lemma compatible_ctype e d : compatible e d -> compatible (extC e) (extC d).
+Proof. entries. Qed.
+Lemma left_value e d A : compatible e d -> vtype (tLV e A)=tLV d (vtype A).
+Proof. intros [];apply substitute_vtype;assumption. Qed.
+Lemma right_value e d A : compatible e d -> vtype (tRV e A)=tRV d (vtype A).
+Proof. intros [];apply substitute_vtype;assumption. Qed.
+Lemma left_program e d B : compatible e d -> ctype (tLC e B)=tLC d (ctype B).
+Proof. intros [];apply substitute_ctype;assumption. Qed.
+Lemma right_program e d B : compatible e d -> ctype (tRC e B)=tRC d (ctype B).
+Proof. intros [];apply substitute_ctype;assumption. Qed.
+
+Lemma project_and p q : formula (p ∧ q)=(formula p ∧ formula q).
+Proof. unfold PAnd,lift_ltm;cbn [formula];rewrite !ren_formula;reflexivity. Qed.
+Lemma project_exists A p : formula (PExV A p)=PExV (vtype A) (formula p).
+Proof. unfold PExV,lift_ltm;cbn [formula];rewrite ren_formula;reflexivity. Qed.
+Lemma project_iff p q : formula (p ⟺ q)=(formula p ⟺ formula q).
+Proof. unfold PIff;rewrite project_and;reflexivity. Qed.
+Lemma project_adm C D p : formula (CompRel C D p)=CompRel (ctype C) (ctype D) (formula p).
+Proof. unfold CompRel;rewrite project_and;reflexivity. Qed.
+Lemma project_fixclosed B C p : formula (FixClosed B C p)=FixClosed (ctype B) (ctype C) (formula p).
+Proof. unfold FixClosed,appC,app2,lift_vln,lift_vl;cbn [formula value program vtype ctype];rewrite !ren_formula;reflexivity. Qed.
+
+Lemma projected_relations :
+ (forall A e d,compatible e d -> formula (relV A e)=relV (vtype A) d) /\
+ (forall B e d,compatible e d -> formula (relC B e)=relC (ctype B) d).
+Proof.
+ apply vty_cty_ind;intros;cbn [vtype ctype relV relC];
+ try solve [apply vrel;assumption|apply crel;assumption|reflexivity|auto].
+ all: unfold appC,app2;cbn [formula value program]; 
+ repeat first [rewrite project_exists|rewrite project_and|rewrite project_adm|
+  progress cbn [formula value program vtype ctype kind Rel CRel]].
+ all: repeat first [match goal with H:compatible ?e ?d |- context[vtype (tLV ?e ?A)] =>
+    rewrite (left_value e d A H)
+ | H:compatible ?e ?d |- context[vtype (tRV ?e ?A)] => rewrite (right_value e d A H)
+ | H:compatible ?e ?d |- context[ctype (tLC ?e ?B)] => rewrite (left_program e d B H)
+ | H:compatible ?e ?d |- context[ctype (tRC ?e ?B)] => rewrite (right_program e d B H) end
+ |progress cbn [vtype ctype]].
+ all: repeat f_equal;auto using compatible_binders,compatible_vtype,compatible_ctype.
+Qed.

@@ -1,0 +1,85 @@
+(* The client in the old Church package receives an ordinary universal.
+   In the public package the client receives a fresh case at the hidden type. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import Translate CtxEquiv PLLogic.
+From Revive.FreshParam.Codex Require Representation.
+From Revive.FreshParam.Codex.Bridge Require Import Stacks.
+From Revive.FreshParam.Codexv2.Research.Target Require Existential.
+From Revive.FreshParam.Codexv2.Research.Obstructions.Generator Require Literal.
+From Revive.FreshParam.Codexv2.Research.Consequence Require ExistentialClient ExistentialCoherence.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Archive Require Certified Current Equations Publication.
+Import ListNotations.
+Module F := Certified.F.
+Module N := Certified.N.
+
+Lemma constructor_publication G V A v : FPL ∣ [] ∣ G ⊢v v:Existential.fields V A ->
+ F.fderiv G [] [] (N.PEqC (Existential.exists_type V)
+  (cplug (ExistentialClient.publish V) (Representation.package V A v)) (Existential.pack V A v)).
+Proof.
+ intro Vt. pose proof (ExistentialCoherence.raw_package_typed _ _ _ _ Vt) as P.
+ pose proof (proj1 (plug_typed _ _ _ _ P) _ _ _ (ExistentialClient.publish_typed G V)) as T.
+ destruct (ExistentialCoherence.publication_reductions V A v) as [b [S R]].
+ pose proof (preservation _ _ _ _ _ (S []) _ _ T) as U.
+ pose proof (Existential.send_typed _ _ _ _ Vt) as QB.
+ eapply Equations.transitive;[apply T_Thunk,T| |].
+ - eapply Equations.step_equation;[apply (S [])|reflexivity|reflexivity|exact T].
+ - unfold Existential.pack. assert (UB:FPL ∣ [] ∣ Existential.client V :: shiftC G ⊢c b:var_cty 0).
+   { unfold Existential.exists_type in U;inv_typed;assumption. }
+   apply F.F_XiTLamC.
+   + apply F.FL_Eq;apply T_Thunk,T_Lam;try exact I;assumption.
+   + apply F.F_XiLam;[apply F.FL_Eq;apply T_Thunk;assumption|].
+     apply (Equations.evaluation _ _ R);assumption.
+Qed.
+
+Theorem native_representation_independence G V A C v w :
+ Literal.pureG G -> plV V=true -> plV A=true -> plV C=true ->
+ G ⊢PLv v:Representation.fields_at V A -> G ⊢PLv w:Representation.fields_at V C ->
+ G ⨾ [] ⨾ [] ⊩ PEqC (Representation.existential V)
+                  (Representation.package V A v) (Representation.package V C w) ->
+ F.fderiv G [] [] (N.PEqC (Existential.exists_type V) (Existential.pack V A v) (Existential.pack V C w)).
+Proof.
+ intros Gt T TA TC X Y D.
+ pose proof (Representation.package_typed _ _ _ _ T TA X) as P.
+ pose proof (Representation.package_typed _ _ _ _ T TC Y) as Q.
+ pose proof (Current.actual_fpl G [] [] _ (Literal.pure_members _ Gt) ltac:(constructor) ltac:(constructor)
+  ltac:(apply L_Eq;apply T_Thunk;[exact P|exact Q]) D) as E.
+ pose proof (proj1 Literal.use_source _ _ _ _ X) as VX.
+ pose proof (proj1 Literal.use_source _ _ _ _ Y) as VY.
+ eapply Equations.transitive;[apply T_Thunk,Existential.pack_typed,VX| |apply constructor_publication,VY].
+ eapply Equations.transitive with (v:=VThunk (cplug (ExistentialClient.publish V) (Representation.package V A v)));
+   [apply T_Thunk,Existential.pack_typed,VX| |].
+ - eapply Equations.symmetric;[apply T_Thunk;eapply (proj1 (plug_typed _ _ _ _ (proj2 Literal.use_source _ _ _ _ P)));
+    apply ExistentialClient.publish_typed|apply constructor_publication,VX].
+ - change (F.fderiv G [] [] (N.PEqC (Existential.exists_type V)
+      (cplug (ExistentialClient.publish V) (Representation.package V A v))
+      (cplug (ExistentialClient.publish V) (Representation.package V C w)))).
+   cbn [ExistentialClient.publish cplug vplug]. eapply Equations.call;[|apply (proj2 Literal.use_source),P|exact E].
+   pose proof (ExistentialClient.publish_typed G V) as K;inversion K;subst.
+   match goal with H:vctx_typed _ _ _ (VCThunk _) _ _ |- _=>inversion H;subst end.
+   match goal with H:cctx_typed _ _ _ CHole _ _ |- _=>inversion H;subst end;assumption.
+Qed.
+Theorem representation_independence G V A C v w :
+ Literal.pureG G -> plV V=true -> plV A=true -> plV C=true ->
+ G ⊢PLv v:Representation.fields_at V A -> G ⊢PLv w:Representation.fields_at V C ->
+ G ⨾ [] ⨾ [] ⊩ PEqC (Representation.existential V)
+                  (Representation.package V A v) (Representation.package V C w) ->
+ Publication.equality G (Existential.exists_type V) (Existential.pack V A v) (Existential.pack V C w).
+Proof. intros;split;[eapply native_representation_independence|eapply ExistentialCoherence.source_representation_independence];eassumption. Qed.
+
+From Revive.FreshParam Require Import PLExamples.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Example.
+Theorem boolean_and_pair :
+ Publication.equality [] (Existential.exists_type Existential.interface)
+  (Existential.pack Existential.interface TBool Example.data1)
+  (Existential.pack Existential.interface Example.bits Example.data2).
+Proof.
+ split;[|exact (Existential.boolean_and_pair [])].
+ eapply native_representation_independence;[intros [|i] A X;discriminate|reflexivity|reflexivity|reflexivity|
+ unfold Example.data1,Example.bit_read,Representation.fields_at,Existential.interface;tc|
+ unfold Example.data2,Example.bits,Example.pair_read,Representation.fields_at,Existential.interface;tc|exact Example.source_eq].
+Qed.
+Print Assumptions native_representation_independence.
+Print Assumptions boolean_and_pair.
+Print Assumptions constructor_publication.
+Print Assumptions representation_independence.

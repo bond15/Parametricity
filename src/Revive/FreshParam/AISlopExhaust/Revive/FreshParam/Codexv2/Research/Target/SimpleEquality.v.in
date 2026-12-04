@@ -1,0 +1,126 @@
+(* On objects built without a universal type, the guarded binary relation
+   is exactly ordinary target equality. The proof works for arbitrary
+   well-typed FPL inhabitants, including higher-order functions. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain PolymorphicBoundary WrapperActions.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition same_world a b := dE (Den a b id).
+Definition iff_equality G D P A R := forall v w, G ⊢Fv v:A -> G ⊢Fv w:A ->
+  (G ⨾ D ⨾ P ⊩F app2 R v w) <-> (G ⨾ D ⨾ P ⊩F v =[A] w).
+Definition eq_at_v A := forall G D P a b,
+ iff_equality G D P (hLV (same_world a b) A) (Hv A (same_world a b)).
+Definition eq_at_c B := forall G D P a b,
+ iff_equality G D P (TU (hLC (same_world a b) B)) (Hc B (same_world a b)).
+Lemma equality_is_equality G D P A : iff_equality G D P A (eqR A).
+Proof.
+ intros v w V W;split;intro H.
+ - exact (F_conv _ _ _ _ _ H (eqR_conv _ _ _)).
+ - exact (F_ConvB _ _ _ _ _ H (eqR_conv _ _ _)).
+Qed.
+Lemma same_formed G D a b : hform G D (same_world a b).
+Proof. intro i;repeat split;apply FL_eqR. Qed.
+Lemma same_lift k a b : heq (hV k (same_world a b)) (same_world a b).
+Proof. unfold heq;repeat split;intros;try reflexivity;apply lift_eqR. Qed.
+
+Definition call f x := App (Force f) x.
+Definition up f := ren_vl id id shift f.
+Definition at_bound f := call (up f) (var_vl 0).
+Lemma call_typed G A B f x : G ⊢Fv f:TU(TArr A B) -> G ⊢Fv x:A -> G ⊢Fc call f x:B.
+Proof. intros F X;eapply T_App;[constructor;exact F|exact X]. Qed.
+Lemma bound_typed G A B f : G ⊢Fv f:TU(TArr A B) -> A::G ⊢Fc at_bound f:B.
+Proof. intro F;eapply call_typed;[apply weakenFV,F|constructor;reflexivity]. Qed.
+Lemma call_respects G D P A B f x y : G ⊢Fv f:TU(TArr A B) -> G ⊢Fv x:A ->
+ G ⨾ D ⨾ P ⊩F x =[A] y -> G ⨾ D ⨾ P ⊩F PEqC B (call f x) (call f y).
+Proof.
+ intros F X E. assert (T:A::G ⊢Fv VThunk (at_bound f):TU B)
+   by (constructor;apply bound_typed,F).
+ assert (simp:forall v, subst_vl var_vty var_cty (scons v var_vl) (VThunk (at_bound f)) =
+                            VThunk (call f v)).
+ { intros v. unfold at_bound,call,up. cbn [subst_vl subst_cm scons]. now rewrite subst_vl_shift. }
+ apply (feq_cong G D P A (TU B) (VThunk (at_bound f)) x y) in E;
+   [now rewrite !simp in E|exact T|rewrite simp;constructor;eapply call_typed;eassumption].
+Qed.
+Lemma ext_fun G D P A B f g : G ⊢Fv f:TU(TArr A B) -> G ⊢Fv g:TU(TArr A B) ->
+ A::G ⨾ D ⨾ map lift_vl P ⊩F PEqC B (at_bound f) (at_bound g) ->
+ G ⨾ D ⨾ P ⊩F f =[TU(TArr A B)] g.
+Proof.
+ intros F Gf body. set (T:=TArr A B).
+ assert (L:G ⊢Fc Lam A (at_bound f):T) by (constructor;[exact I|apply bound_typed,F]).
+ assert (R:G ⊢Fc Lam A (at_bound g):T) by (constructor;[exact I|apply bound_typed,Gf]).
+ assert (point:G ⨾ D ⨾ P ⊩F PEqC T (Lam A (at_bound f)) (Lam A (at_bound g))).
+ { apply F_XiLam;[|exact body]. constructor;constructor;apply bound_typed;assumption. }
+ assert (eq:G ⨾ D ⨾ P ⊩F PEqC T (Force f) (Force g)).
+ { eapply ceq_trans;[constructor;exact F|apply F_EtaArr;constructor;exact F|].
+   eapply ceq_trans;[exact L|exact point|apply ceq_sym;[constructor;exact Gf|apply F_EtaArr;constructor;exact Gf]]. }
+ eapply feq_trans;[apply feq_sym;[constructor;constructor;exact F|apply F_EtaU,F]| |exact F].
+ eapply feq_trans;[exact eq|apply F_EtaU,Gf|constructor;constructor;exact F].
+Qed.
+
+Lemma collapse_arrow A B : eq_at_v A -> eq_at_c B -> eq_at_c (TArr A B).
+Proof.
+ intros VA CB G D P a b f g F Gf. set (e:=same_world a b) in *.
+ set (S:=hLV e A). set (T:=hLC e B).
+ assert (form:=proj2 H_form (TArr A B) _ _ _ (same_formed G D a b)).
+ change (G ⊢Fv f : TU(TArr S T)) in F. change (G ⊢Fv g : TU(TArr S T)) in Gf.
+ split; intro H.
+ - eapply F_ImpE;[apply F_ImpI|exact H]. set (Q:=app2 (Hc (TArr A B) e) f g :: P).
+   apply ext_fun;[exact F|exact Gf|].
+   set (Q':=map lift_vl Q).
+   assert (X:S::G ⊢Fv var_vl 0:S) by (constructor;reflexivity).
+   assert (Hf:S::G ⨾ D ⨾ Q' ⊩F app2 (Hc (TArr A B) e) (up f) (up g)).
+   { apply F_Hyp. left. change (lift_vln 1 (app2 (Hc (TArr A B) e) f g)=app2 (Hc (TArr A B) e) (up f) (up g)).
+     rewrite lift_app2,lift_Hc,(proj2 H_ext _ _ _ (same_lift 1 a b)). reflexivity. }
+   assert (XX:S::G ⨾ D ⨾ Q' ⊩F app2 (Hv A e) (var_vl 0) (var_vl 0)).
+   { apply (proj2 (VA _ D Q' a b _ _ X X)),F_Refl,X. }
+   pose proof (HArr_E _ _ _ e A B _ _ _ _ Hf XX XX XX X X) as result.
+   apply (proj1 (CB _ D Q' a b _ _ (T_Thunk _ _ _ _ _ (bound_typed G S T f F))
+                                      (T_Thunk _ _ _ _ _ (bound_typed G S T g Gf))));exact result.
+ - eapply rel_subst_r;[exact form|exact F|exact H|]. apply HArr_I.
+   match goal with |- fderiv ?GG _ ?QQ _ => set (G':=GG);set (Q:=QQ) end.
+   assert (I2:heq (hV 2 e) e) by apply same_lift.
+   rewrite (proj2 H_ext B _ _ I2).
+   assert (FX:G' ⊢Fv ren_vl id id sh2 f :TU(TArr S T)).
+   { apply (weakenFVn G G' 2 _ _ F). intros;reflexivity. }
+   assert (X:G' ⊢Fv var_vl 1 : S) by (constructor;reflexivity).
+   assert (Y:G' ⊢Fv var_vl 0 : S) by (constructor;reflexivity).
+   assert (xy:G' ⨾ D ⨾ Q ⊩F app2 (Hv A e) (var_vl 1) (var_vl 0)).
+   { apply F_Hyp. left. rewrite (proj1 H_ext A _ _ I2). reflexivity. }
+   pose proof (proj1 (VA _ D Q a b _ _ X Y) xy) as EQ.
+   apply (proj2 (CB _ D Q a b _ _
+      (T_Thunk _ _ _ _ _ (call_typed _ _ _ _ _ FX X))
+      (T_Thunk _ _ _ _ _ (call_typed _ _ _ _ _ FX Y)))).
+   eapply call_respects;eassumption.
+Qed.
+Print Assumptions collapse_arrow.
+
+(* Arbitrary finite nesting of negative arrows under thunks is allowed. *)
+Inductive simpleV : vty -> Prop :=
+| simple_bool : simpleV TBool
+| simple_var i : simpleV (var_vty i)
+| simple_thunk B : simpleC B -> simpleV (TU B)
+with simpleC : cty -> Prop :=
+| simple_obs : simpleC TObs
+| simple_answer i : simpleC (var_cty i)
+| simple_arrow A B : simpleV A -> simpleC B -> simpleC (TArr A B).
+Scheme simple_value_ind := Induction for simpleV Sort Prop
+with simple_comp_ind := Induction for simpleC Sort Prop.
+Combined Scheme simple_ind from simple_value_ind,simple_comp_ind.
+
+Theorem simple_collapses :
+ (forall A, simpleV A -> eq_at_v A) /\ (forall B, simpleC B -> eq_at_c B).
+Proof.
+ apply simple_ind.
+ - intros G D P a b;apply equality_is_equality.
+ - intros i G D P a b;apply equality_is_equality.
+ - intros T _ IH. exact IH.
+ - intros G D P a b;apply equality_is_equality.
+ - intros i G D P a b;apply equality_is_equality.
+ - intros A B _ VA _ CB;apply collapse_arrow;assumption.
+Qed.
+Theorem simple_good A : simpleV A -> forall G D P a b x, G ⊢Fv x:hLV (same_world a b) A ->
+ G ⨾ D ⨾ P ⊩F app2 (Hv A (same_world a b)) x x.
+Proof. intros V G D P a b x X. apply (proj2 ((proj1 simple_collapses) A V G D P a b x x X X)),F_Refl,X. Qed.
+Print Assumptions simple_collapses.

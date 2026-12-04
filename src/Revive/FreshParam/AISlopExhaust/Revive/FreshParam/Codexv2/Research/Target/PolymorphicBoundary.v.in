@@ -1,0 +1,158 @@
+(* The equality hypothesis is relational at a universally quantified source
+   type. Its conclusion is primitive FPL equality of the prelim wrappers. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition Id := HEnv var_vty var_vty (fun i=>eqR (var_vty i))
+  (fun i=>eqR (var_vty i)) (fun i=>eqR (var_vty i))
+  var_cty var_cty (fun i=>eqR (TU (var_cty i)))
+  (fun i=>eqR (TU (var_cty i))) (fun i=>eqR (TU (var_cty i))).
+Definition X := var_vty 0.
+Definition B := TAllV (TArr X TObs).
+Definition U := TU (trC B).
+Definition related i j := app2 (Hc B Id) (var_vl i) (var_vl j).
+Definition wrapped j := Wc B (Force (var_vl j)).
+Definition fresh j := New X (App (TAppV (Force (var_vl (S j))) X) (var_vl 0)).
+Definition run j := App (fresh j) (var_vl 0).
+
+Lemma beta_call G D P j :
+  G ⊢Fc fresh j : TArr X TObs -> G ⊢Fv var_vl 0 : X ->
+  G ⨾ D ⨾ P ⊩F PEqC TObs (App (Force (VThunk (fresh j))) (var_vl 0)) (run j).
+Proof. intros F V. apply (F_CongApp _ _ _ X);[apply F_BetaU|];assumption. Qed.
+
+Lemma reflected Γ Δ Φ : (U::U::Γ) ⨾ Δ ⨾ (related 1 0::Φ) ⊩F
+  PEqC (trC B) (wrapped 1) (wrapped 0).
+Proof.
+ apply F_XiTLamV;[ltcF|]. apply F_XiLam;[ltcF|]. apply F_XiLam;[ltcF|].
+ match goal with |- fderiv ?g ?d ?p _ => set (G:=g); set (D:=d);set (P:=p) end.
+ change (G ⨾ D ⨾ P ⊩F PEqC TObs (run 3) (run 2)).
+ assert (HH:G ⨾ D ⨾ P ⊩F related 3 2) by (apply F_Hyp;left;reflexivity).
+ pose proof (FL_eqR G D X) as E.
+ pose proof (eqR_PER G D P X) as per.
+ pose proof (PER_resp G D P X _ E per) as resp.
+ pose proof (HAllV_E G D P Id (TArr X TObs) _ _ X X _ _ _ HH E E E per per resp) as poly.
+ set (I := hconsV Id X X (eqR X) (eqR X) (eqR X)).
+ change (G ⨾ D ⨾ P ⊩F appC (Hc (TArr X TObs) I) (fresh 3) (fresh 2)) in poly.
+ assert (V:G ⊢Fv var_vl 0 : X) by (constructor;reflexivity).
+ assert (rel:G ⨾ D ⨾ P ⊩F app2 (eqR X) (var_vl 0) (var_vl 0)).
+ { eapply F_ConvB; [apply F_Refl,V|apply eqR_conv]. }
+ pose proof (HArr_E G D P I X TObs _ _ _ _ poly rel rel rel V V) as out.
+ pose proof (F_conv _ _ _ _ _ out (eqR_conv _ _ _)) as eq.
+ eapply ceq_trans with (N:=App (Force (VThunk (fresh 3))) (var_vl 0));
+   [tcF|apply ceq_sym;[tcF|apply beta_call;tcF]|].
+ eapply ceq_trans with (N:=App (Force (VThunk (fresh 2))) (var_vl 0));
+   [tcF|exact eq|apply beta_call;tcF].
+Qed.
+
+Theorem polymorphic_reflection Γ Δ Φ : Γ ⨾ Δ ⨾ Φ ⊩F ∀ᵥ U, ∀ᵥ U,
+  related 1 0 ⇒ PEqC (trC B) (wrapped 1) (wrapped 0).
+Proof. apply F_AllVI,F_AllVI,F_ImpI,reflected. Qed.
+Print Assumptions polymorphic_reflection.
+
+Definition at_fresh m := New X (App (TAppV (ren_cm id id shift m) X) (var_vl 0)).
+Definition at_thunk m := New X (App (TAppV (Force (VThunk (ren_cm id id shift m))) X) (var_vl 0)).
+
+Lemma beta_fresh_call G D P m x : G ⊢Fc m : trC B -> G ⊢Fv x : X ->
+ G ⨾ D ⨾ P ⊩F PEqC TObs (App (Force (VThunk (at_thunk m))) x) (App (at_fresh m) x).
+Proof.
+ intros M V. pose proof (ceq_newapp G D P m (TArr X TObs) X M) as eq.
+ assert (T:G ⊢Fc at_fresh m : TArr X TObs) by (constructor;[reflexivity|apply (typed_newapp G m (TArr X TObs) X M)]).
+ assert (S:G ⊢Fc at_thunk m : TArr X TObs).
+ { constructor;[reflexivity|]. apply (typed_newapp G (Force (VThunk m)) (TArr X TObs) X). constructor;constructor;exact M. }
+ apply (F_CongApp _ _ _ X);[|exact V].
+ eapply ceq_trans with (N:=at_thunk m);[constructor;constructor;exact S|apply F_BetaU;exact S|exact eq].
+Qed.
+
+Lemma observe_instance G D P rho m n x :
+ G ⊢Fc m : trC B -> G ⊢Fc n : trC B -> G ⊢Fv x:X ->
+ G ⨾ D ⨾ P ⊩F appC (Hc B rho) m n ->
+ G ⨾ D ⨾ P ⊩F PEqC TObs (App (at_fresh m) x) (App (at_fresh n) x).
+Proof.
+ intros TM TN Tx H.
+ pose proof (FL_eqR G D X) as E. pose proof (eqR_PER G D P X) as per.
+ pose proof (HAllV_E G D P rho (TArr X TObs) _ _ X X _ _ _ H E E E per per
+   (PER_resp G D P _ _ E per)) as poly.
+ set (I:=hconsV rho X X (eqR X) (eqR X) (eqR X)).
+ change (G ⨾ D ⨾ P ⊩F appC (Hc (TArr X TObs) I) (at_thunk m) (at_thunk n)) in poly.
+ assert (e:G ⨾ D ⨾ P ⊩F app2 (eqR X) x x) by
+   (eapply F_ConvB;[apply F_Refl,Tx|apply eqR_conv]).
+ pose proof (HArr_E G D P I X TObs _ _ x x poly e e e Tx Tx) as out.
+ pose proof (F_conv _ _ _ _ _ out (eqR_conv _ _ _)) as eq.
+ pose proof (beta_fresh_call G D P m x TM Tx) as Fm.
+ pose proof (beta_fresh_call G D P n x TN Tx) as Fn.
+ assert (T:forall m, G ⊢Fc m:trC B -> G ⊢Fc App (at_fresh m) x:TObs).
+ { intros q Hq. eapply T_App;[constructor;[reflexivity|exact (typed_newapp G q (TArr X TObs) X Hq)]|exact Tx]. }
+ assert (S:forall m, G ⊢Fc m:trC B -> G ⊢Fc App (Force (VThunk (at_thunk m))) x:TObs).
+ { intros q Hq. eapply T_App;[constructor;constructor;constructor;[reflexivity|apply (typed_newapp G (Force (VThunk q)) (TArr X TObs) X);constructor;constructor;exact Hq]|exact Tx]. }
+ eapply ceq_trans;[apply T,TM|apply ceq_sym;[apply S,TM|exact Fm]|].
+ eapply ceq_trans;[apply S,TM|exact eq|exact Fn].
+Qed.
+
+Definition raised m := ren_cm shift id sh2 m.
+Lemma wrapper_at m : Wc B m =
+ TLamV (Lam (TCase X) (Lam X (App (at_fresh (raised m)) (var_vl 0)))).
+Proof.
+ unfold B,X,Wc,Wv,at_fresh,raised,vsubst1.
+ cbn [trV trC subst_cm subst_vl ren_cm ren_vl subst_vty ren_vty].
+ repeat f_equal. cmeq.
+Qed.
+
+Definition Den a b ξ := LEnv (fun i=>var_vty (a i)) (fun i=>var_cty (b i))
+ (fun i=>eqR (var_vty (a i))) (fun i=>eqR (TU (var_cty (b i)))) (fun i=>var_vl (ξ i)) var_ltm.
+
+Lemma empty_environment G D P a b ξ : sinv [] [] [] G D P (Den a b ξ) ξ.
+Proof.
+ split;[|intros φ []]. unfold linv,lform,dgE.
+ repeat split;try solve [intros;reflexivity|intros;apply FL_eqR|
+   intros;right;reflexivity|intros [|i] A E;discriminate].
+ all:destruct x;discriminate.
+Qed.
+Lemma closed_instance T m n : SND [] [] [] (PEqC T m n) ->
+ forall G D P a b ξ, G ⨾ D ⨾ P ⊩F appC (Hc T (dE (Den a b ξ)))
+   (ren_cm a b ξ (trc m)) (ren_cm a b ξ (trc n)).
+Proof.
+ intros H G D P a b ξ. specialize (H _ _ _ _ _ (empty_environment G D P a b ξ)).
+ change (G ⨾ D ⨾ P ⊩F appC (Hc T (dE (Den a b ξ))) (tcE (Den a b ξ) m) (tcE (Den a b ξ) n)) in H.
+ unfold tcE in H;cbn [Den lvv lvc lsv] in H.
+ rewrite !rinstInst'_cm. exact H.
+Qed.
+
+Lemma wrapped_cong Γ D P m n : Γ ⊢Fc m : trC B -> Γ ⊢Fc n : trC B ->
+ X::TCase X::shiftV Γ ⨾ shiftLV D ⨾ map lift_vl (map lift_vl (map lift_vty P)) ⊩F
+ PEqC TObs (App (at_fresh (raised m)) (var_vl 0)) (App (at_fresh (raised n)) (var_vl 0)) ->
+ Γ ⨾ D ⨾ P ⊩F PEqC (trC B) (Wc B m) (Wc B n).
+Proof.
+ intros M N Z. pose proof (proj2 W_typed B [] Γ m M) as Wm.
+ pose proof (proj2 W_typed B [] Γ n N) as Wn. rewrite !wrapper_at in *.
+ repeat match goal with
+ | H: _ ∣ _ ∣ _ ⊢c TLamV _ : _ |- _ => inversion H;subst;clear H
+ | H: _ ∣ _ ∣ _ ⊢c Lam _ _ : _ |- _ => inversion H;subst;clear H
+ end.
+ apply F_XiTLamV;[repeat constructor;assumption|].
+ apply F_XiLam;[repeat constructor;assumption|].
+ apply F_XiLam;[repeat constructor;assumption|exact Z].
+Qed.
+
+Theorem wrapped_source_equations m n :
+ [] ⊢PLc m:B -> [] ⊢PLc n:B -> SND [] [] [] (PEqC B m n) ->
+ [] ⨾ [] ⨾ [] ⊩F PEqC (trC B) (WG [] B (trc m)) (WG [] B (trc n)).
+Proof.
+ intros M N D. pose proof (proj2 tr_typed _ _ _ _ M) as TM.
+ pose proof (proj2 tr_typed _ _ _ _ N) as TN.
+ apply wrapped_cong;try assumption.
+ pose proof (closed_instance B m n D [X;TCase X] [] [] shift id sh2) as body.
+ eapply observe_instance;[| |constructor;reflexivity|exact body].
+ all:unfold raised; change (trC B) with (ren_cty shift id (trC B));
+   apply FTc_ren with (Γ:=[]);[assumption|intros i;cbn;now destruct i].
+Qed.
+Print Assumptions wrapped_source_equations.
+
+From Revive.FreshParam Require Import TypedSource.
+Theorem closed_polymorphic_transfer m n :
+ [] ⊢PLc m:B -> [] ⊢PLc n:B -> formed [] [] [] (PEqC B m n) ->
+ [] ⨾ [] ⨾ [] ⊩F PEqC (trC B) (WG [] B (trc m)) (WG [] B (trc n)).
+Proof. intros M N D;apply wrapped_source_equations;auto using translate_typed_current. Qed.
+Print Assumptions closed_polymorphic_transfer.

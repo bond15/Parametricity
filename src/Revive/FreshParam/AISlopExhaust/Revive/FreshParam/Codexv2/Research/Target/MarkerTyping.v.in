@@ -1,0 +1,75 @@
+(* Term typing and logical formation for the certificate interpretation. Each free computational type variable is accompanied by a Boolean value in the target context. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain CodeModel MarkerSub.
+Import ListNotations.
+Record well e G D G' D' := Well {
+ bit_w : forall i, G' ⊢Fv bits e i:TBool;
+ val_w : forall i A, nth_error G i=Some A -> G' ⊢Fv values e i:annV e A;
+ sym_w : forall i T, nth_error D i=Some T -> G' ⨾ D' ⊢ₗF symbols e i:annL e T }.
+Arguments bit_w {_ _ _ _ _} _ _.
+Arguments val_w {_ _ _ _ _} _ _ _ _.
+Arguments sym_w {_ _ _ _ _} _ _ _ _.
+Lemma well_v e G D G' D' A (W:well e G D G' D') : well (bindv e) (A::G) D (annV e A :: G') D'.
+Proof. constructor.
+ - intros;apply weakenFV,(bit_w W).
+ - intros [|i] T E;cbn in E. injection E as <-;constructor;reflexivity. eapply weakenFV,(val_w W);eassumption.
+ - intros;apply fltyped_liftV,(sym_w W);assumption.
+Qed.
+Lemma well_l e G D G' D' T (W:well e G D G' D') : well (bindl e) G (T::D) G' (annL e T :: D').
+Proof. constructor.
+ - apply (bit_w W).
+ - apply (val_w W).
+ - intros [|i] A E;cbn in E. injection E as <-;constructor;reflexivity. eapply fltyped_liftL,(sym_w W);eassumption.
+Qed.
+Ltac lookup_map E F := rewrite nth_error_map in E;destruct (nth_error _ _) eqn:F;cbn in E;[injection E as <-|discriminate].
+Lemma well_V e G D G' D' (W:well e G D G' D') : well (bindV e) (shiftV G) (shiftLV D) (shiftV G') (shiftLV D').
+Proof. constructor.
+ - intro i. change (shiftV G' ⊢Fv ren_vl shift id id (bits e i):ren_vty shift id TBool). eapply FTv_ren;[apply (bit_w W)|apply ren_ok_shiftV0].
+ - intros i A E. unfold shiftV in E. lookup_map E F.
+   rewrite (select_v _ _ _ _ _ _ (shiftV_e e)),cov_renV. eapply FTv_ren;[apply (val_w W);eassumption|apply ren_ok_shiftV0].
+ - intros i T E. unfold shiftLV in E. lookup_map E F.
+   rewrite (select_l _ _ _ _ _ _ (shiftV_e e)),cov_renL. eapply fltyped_ren;[apply (sym_w W);eassumption|apply ren_ok_shiftV0|]. intro j;apply nth_error_map.
+Qed.
+Lemma well_C e G D G' D' (W:well e G D G' D') : well (bindC e) (shiftC G) (shiftLC D) (TBool::shiftC G') (shiftLC D').
+Proof.
+ assert (RV:ren_ok id shift shift G' (TBool::shiftC G')) by (intro i;apply nth_error_map).
+ constructor.
+ - intros [|i];[constructor;reflexivity|]. change (TBool::shiftC G' ⊢Fv ren_vl id shift shift (bits e i):ren_vty id shift TBool). eapply FTv_ren;[apply (bit_w W)|exact RV].
+ - intros i A E. unfold shiftC in E. lookup_map E F.
+   rewrite (select_v _ _ _ _ _ _ (shiftC_e e)),cov_renV. eapply FTv_ren;[apply (val_w W);eassumption|exact RV].
+ - intros i T E. unfold shiftLC in E. lookup_map E F.
+   rewrite (select_l _ _ _ _ _ _ (shiftC_e e)),cov_renL. eapply fltyped_ren;[apply (sym_w W);eassumption|exact RV|]. intro j;apply nth_error_map.
+Qed.
+Lemma well_flag e G D G' D' (W:well e G D G' D') T : G' ⊢Fv flag e T:TBool.
+Proof. destruct T;cbn;try constructor;apply (bit_w W). Qed.
+Create HintDb markty.
+#[local] Hint Resolve well_v well_l well_V well_C val_w sym_w well_flag : markty.
+Lemma code_well :
+ (forall S G x A, FPL ∣ S ∣ G ⊢v x:A -> S = [] -> forall e D G' D', well e G D G' D' -> G' ⊢Fv val e x:annV e A) /\
+ (forall S G m B, FPL ∣ S ∣ G ⊢c m:B -> S = [] -> forall e D G' D', well e G D G' D' -> G' ⊢Fc prog e m:annC e B).
+Proof.
+ apply typed_ind;intros;subst;cbn [val prog];try solve [constructor;eauto 4 with markty].
+ - eauto with markty.
+ - eapply T_Inj with (A:=annV e0 A);eauto.
+ - destruct n;discriminate.
+ - eapply T_App with (A:=annV e A);eauto.
+ - rewrite ty_V;apply T_TAppV;[exact I|eauto].
+ - constructor;constructor;[exact I|eauto with markty].
+ - rewrite ty_C;eapply T_App;[eapply (T_TAppC _ _ _ _ (TArr TBool (annC(bindC e) B)) (annC e B'));eauto|eapply well_flag;eassumption].
+ - eapply T_RecProd with (A:=annV e A) (A':=annV e A');[eauto|exact (H0 eq_refl _ _ _ _ (well_v _ _ _ _ _ A' (well_v _ _ _ _ _ A H2)))].
+ - constructor;[exact I|eapply (H eq_refl (bindv e));apply (well_v _ _ _ _ _ (TU B));eassumption].
+ - constructor;[reflexivity|eapply (H eq_refl (bindv e0));apply (well_v _ _ _ _ _ (TCase A));eassumption].
+ - eapply T_RecOSum with (A:=annV e0 A);[reflexivity|eauto|eauto|exact (H1 eq_refl _ _ _ _ (well_v _ _ _ _ _ A H4))|eauto].
+Qed.
+Lemma typed_v e G D G' D' v A (W:well e G D G' D') : G ⊢Fv v:A -> G' ⊢Fv val e v:annV e A.
+Proof. intro X; eapply (proj1 code_well);eauto. Qed.
+Lemma typed_c e G D G' D' m B (W:well e G D G' D') : G ⊢Fc m:B -> G' ⊢Fc prog e m:annC e B.
+Proof. intro X;eapply (proj2 code_well);eauto. Qed.
+Lemma code_form G D p T : G ⨾ D ⊢ₗF p:T -> forall e G' D',well e G D G' D' -> G' ⨾ D' ⊢ₗF formula e p:annL e T.
+Proof. induction 1;intros;cbn [formula];try solve [constructor;eauto 4 using typed_v with markty].
+ - eauto with markty.
+ - eapply FL_AppV with (A:=annV e0 A);[eauto|eapply typed_v;eauto].
+ - eapply FL_AppL with (τ:=annL e0 τ);eauto.
+ - constructor;constructor;eauto with markty.
+Qed.

@@ -1,0 +1,42 @@
+(* Natural action of the prelim wrapper on simultaneous substitutions. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Export HW1.
+Import ListNotations.
+
+Lemma WvT_up a b A v K : WvT (up_vl_vty a) (up_vl_cty b) A v K = WvT a b A v K.
+Proof. apply (proj1 WT_ext);intros;unfold_ups;asimpl;reflexivity. Qed.
+Lemma WcT_up a b B m : WcT (up_vl_vty a) (up_vl_cty b) B m = WcT a b B m.
+Proof. apply (proj2 WT_ext);intros;unfold_ups;asimpl;reflexivity. Qed.
+Lemma sub_v1 a b g K v :
+  subst_cm a b g (vsubst1 K v) = vsubst1 (subst_cm a b (up_vl_vl g) K) (subst_vl a b g v).
+Proof. unfold vsubst1;asimpl;apply ext_cm;intros [|i];unfold_ups;asimpl;reflexivity. Qed.
+Lemma wrappers_subst :
+ (forall A a b g v K,
+  subst_cm a b g (Wv A v K) =
+  WvT a b A (subst_vl a b g v) (subst_cm a b (up_vl_vl g) K)) /\
+ (forall B a b g m,
+  subst_cm a b g (Wc B m) = WcT a b B (subst_cm a b g m)).
+Proof.
+ apply vty_cty_ind; intros; cbn [Wv Wc WvT WcT subst_cm subst_vl];
+   try apply sub_v1;
+   try reflexivity.
+ - rewrite H,H0,!WvT_up. f_equal. f_equal. f_equal. rewrite !substSubst_cm. apply ext_cm.
+   all:intros [|i]; unfold funcomp;cbn [subst_vl scons];unfold_ups;cbn [funcomp];try reflexivity.
+   all:unfold up_vl_vty,up_vl_cty,up_vl_vl,funcomp;cbn [scons subst_vty subst_cty].
+   all:rewrite ?rinstId'_vty,?rinstId'_cty,?instId'_vty,?instId'_cty;try reflexivity.
+   rewrite renSubst_vl,!renRen_vl,rinstInst'_vl;apply ext_vl;reflexivity.
+ - rewrite sub_v1;cbn [subst_vl]. rewrite H. reflexivity.
+ - rewrite H,H0,!WvT_up,!WcT_up. f_equal. f_equal. f_equal.
+   cbn [subst_cm subst_vl scons]. f_equal. rewrite renSubst_cm,substRen_cm.
+   apply ext_cm;intros i;unfold up_vl_vty,up_vl_cty,up_vl_vl,funcomp;cbn [scons];rewrite ?renRen_vl;try reflexivity.
+ - rewrite H,WcT_up. do 3 f_equal.
+   cbn [subst_cm subst_vty subst_vl]. do 3 f_equal.
+   rewrite renSubst_cm,substRen_cm. apply ext_cm;intros i;
+   unfold up_vl_vty,up_vl_cty,up_vl_vl,up_vty_vty,up_vty_cty,up_vty_vl,funcomp;
+   cbn [scons];rewrite ?renRen_vty,?renRen_cty,?renRen_vl;try reflexivity.
+   change (ren_vty id id (ren_vty shift id (a i))=ren_vty shift id (a i));apply rinstId'_vty.
+ - rewrite H. f_equal. f_equal. cbn [subst_cm subst_cty]. f_equal.
+   rewrite renSubst_cm,substRen_cm. apply ext_cm;intros i;reflexivity.
+Qed.
+Print Assumptions wrappers_subst.

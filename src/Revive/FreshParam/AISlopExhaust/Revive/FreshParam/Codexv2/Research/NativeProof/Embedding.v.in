@@ -1,0 +1,31 @@
+(* The PL fragment of the native FPL proof system. The two systems share
+   ordinary polymorphic binders. A keyed implementation is imported by an
+   FPL value substitution at that binder. *)
+From Stdlib Require Import List Bool.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import FPLLogic Safety.
+Import ListNotations.
+
+Lemma native_programs :
+ (forall S G v A, PL ∣ S ∣ G ⊢v v:A -> FPL ∣ S ∣ G ⊢v v:A) /\
+ (forall S G m B, PL ∣ S ∣ G ⊢c m:B -> FPL ∣ S ∣ G ⊢c m:B).
+Proof. apply (typed_ind PL);intros;try discriminate;econstructor;eauto;exact I. Qed.
+
+Lemma native_formula G D p t : G ⨾ D ⊢ₗ p:t -> G ⨾ D ⊢ₗF p:t.
+Proof. induction 1;econstructor;eauto;apply (proj1 native_programs);assumption. Qed.
+
+Lemma osfree_source :
+ (forall A, plV A=true -> osfreeV A=true) /\ (forall B, plC B=true -> osfreeC B=true).
+Proof.
+ apply vty_cty_ind;cbn;intros;try discriminate;auto;
+ match goal with H:_ && _=true |- _ => apply andb_true_iff in H as [? ?];apply andb_true_iff;auto end.
+Qed.
+
+Lemma literal_relations :
+ (forall A, plV A=true -> forall e,relVF A e=relV A e) /\
+ (forall B, plC B=true -> forall e,relCF B e=relC B e).
+Proof.
+ apply vty_cty_ind;cbn;intros;try discriminate;try reflexivity;
+ repeat match goal with H:_ && _=true |- _ => apply andb_true_iff in H as [? ?] end;
+ repeat match goal with H: _=true -> forall _,_=_, K: _=true |- _ => rewrite (H K) end;reflexivity.
+Qed.

@@ -1,0 +1,149 @@
+(* The stage shares the native assertion grammar with a copy of the
+   PL rules. Remove its extra primitive to recover the repository judgment. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Adequacy.
+From Revive.FreshParam Require Import OblTests.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require Import PLLogic.
+Import ListNotations.
+Module Base := Revive.FreshParam.Codexv2.Research.NativeProof.Shared.PLLogic.
+Module Ordinary := Revive.FreshParam.PLLogic.
+Module E := Revive.FreshParam.gen.FP_syntax.Core.
+
+Fixpoint forget (p:ltm) : E.ltm := match p with
+ | var_ltm i=>E.var_ltm i | LLamV A q=>E.LLamV A (forget q)
+ | LAppV q x=>E.LAppV (forget q) x | LLamL t q=>E.LLamL t (forget q)
+ | LAppL q r=>E.LAppL (forget q) (forget r) | PEq A x y=>E.PEq A x y
+ | PImp q r=>E.PImp (forget q) (forget r)
+ | PAllV A q=>E.PAllV A (forget q) | PAllL t q=>E.PAllL t (forget q)
+ | PAllTV q=>E.PAllTV (forget q) | PAllTC q=>E.PAllTC (forget q)
+ | PAdm B C q=>E.PAdm B C (forget q) | PRCase _ _ _ => Ordinary.eqR TBool end.
+
+Lemma renames p : forall a b g l,forget (ren_ltm a b g l p)=E.ren_ltm a b g l (forget p).
+Proof. induction p;cbn;intros;f_equal;auto. Qed.
+Lemma substitutes p : forall a b g s z,(forall i,forget (s i)=z i) ->
+ forget (subst_ltm a b g s p)=E.subst_ltm a b g z (forget p).
+Proof.
+ induction p;cbn;intros;try reflexivity;try solve [auto];f_equal;try solve [auto].
+ all: match goal with H:forall _ _ _ _ _,_->_ |- _=>apply H end;intros [|i];
+ unfold up_ltm_ltm,up_vl_ltm,up_cty_ltm,up_vty_ltm,E.up_ltm_ltm,E.up_vl_ltm,
+   E.up_cty_ltm,E.up_vty_ltm,scons,funcomp;
+ cbn [forget];rewrite ?renames;f_equal;auto.
+Qed.
+Lemma inst_value p v : forget (instP_vl p v)=Ordinary.instP_vl (forget p) v.
+Proof. apply substitutes;reflexivity. Qed.
+Lemma inst_predicate p q : forget (instP_ltm p q)=Ordinary.instP_ltm (forget p) (forget q).
+Proof. apply substitutes;intros [|i];reflexivity. Qed.
+Lemma inst_vtype p A : forget (instP_vty p A)=Ordinary.instP_vty (forget p) A.
+Proof. apply substitutes;reflexivity. Qed.
+Lemma inst_ctype p B : forget (instP_cty p B)=Ordinary.instP_cty (forget p) B.
+Proof. apply substitutes;reflexivity. Qed.
+Lemma formed G D p t : G ⨾ D ⊢ₗ p:t -> Ordinary.ltyped G D (forget p) t.
+Proof. induction 1;cbn;econstructor;eassumption. Qed.
+Lemma step p q : Base.lstep p q -> Ordinary.lstep (forget p) (forget q).
+Proof. induction 1;cbn [forget];rewrite ?inst_value;constructor;assumption. Qed.
+Lemma conversion p q : Base.lconv p q -> Ordinary.lconv (forget p) (forget q).
+Proof. induction 1;eauto using Ordinary.lconv,step. Qed.
+
+Definition env e := Ordinary.REnv (vL e) (vR e) (fun i=>forget (vRel e i))
+ (cL e) (cR e) (fun i=>forget (cRel e i)).
+Record compatible (e:Base.renv) (n:Ordinary.renv) : Prop := {
+ same_vl:forall i,vL e i=Ordinary.vL n i; same_vr:forall i,vR e i=Ordinary.vR n i;
+ same_cl:forall i,cL e i=Ordinary.cL n i; same_cr:forall i,cR e i=Ordinary.cR n i;
+ same_vrel:forall i,forget(vRel e i)=Ordinary.vRel n i;
+ same_crel:forall i,forget(cRel e i)=Ordinary.cRel n i}.
+Lemma extends_env e : compatible e (env e).
+Proof. constructor;reflexivity. Qed.
+Lemma preserves_identity : compatible eqEnv Ordinary.eqEnv.
+Proof. constructor;reflexivity. Qed.
+Local Ltac entries := destruct 1;constructor;intros [|i];
+ unfold envV,extV,extC,Ordinary.envV,Ordinary.extV,Ordinary.extC,lift_vln,Ordinary.lift_vln,scons;
+ cbn [vL vR cL cR vRel cRel Ordinary.vL Ordinary.vR Ordinary.cL Ordinary.cR Ordinary.vRel Ordinary.cRel];
+ rewrite ?renames;try reflexivity;f_equal;auto.
+Lemma under_values e d k : compatible e d -> compatible (envV k e) (Ordinary.envV k d).
+Proof. entries. Qed.
+Lemma under_value_type e d : compatible e d -> compatible (extV e) (Ordinary.extV d).
+Proof. entries. Qed.
+Lemma under_comp_type e d : compatible e d -> compatible (extC e) (Ordinary.extC d).
+Proof. entries. Qed.
+Lemma left_value e n A : compatible e n -> tLV e A=Ordinary.tLV n A.
+Proof. intro C;apply ext_vty;intros;apply C. Qed.
+Lemma right_value e n A : compatible e n -> tRV e A=Ordinary.tRV n A.
+Proof. intro C;apply ext_vty;intros;apply C. Qed.
+Lemma left_comp e n B : compatible e n -> tLC e B=Ordinary.tLC n B.
+Proof. intro C;apply ext_cty;intros;apply C. Qed.
+Lemma right_comp e n B : compatible e n -> tRC e B=Ordinary.tRC n B.
+Proof. intro C;apply ext_cty;intros;apply C. Qed.
+
+Lemma conjunction p q : forget (p ∧ q)=Ordinary.PAnd (forget p) (forget q).
+Proof. unfold PAnd,Ordinary.PAnd,lift_ltm,Ordinary.lift_ltm;cbn [forget];rewrite !renames;reflexivity. Qed.
+Lemma exists_v A p : forget (PExV A p)=Ordinary.PExV A (forget p).
+Proof. unfold PExV,Ordinary.PExV,lift_ltm,Ordinary.lift_ltm;cbn [forget];rewrite renames;reflexivity. Qed.
+Lemma iff_ p q : forget (p ⟺ q)=Ordinary.PIff (forget p) (forget q).
+Proof. unfold PIff,Ordinary.PIff;rewrite conjunction;reflexivity. Qed.
+Lemma comp_relation B C p : forget (CompRel B C p)=Ordinary.CompRel B C (forget p).
+Proof. unfold CompRel,Ordinary.CompRel;rewrite conjunction;reflexivity. Qed.
+Lemma fix_closed B C p : forget (FixClosed B C p)=Ordinary.FixClosed B C (forget p).
+Proof.
+ unfold FixClosed,Ordinary.FixClosed,appC,Ordinary.appC,app2,Ordinary.app2,lift_vln,Ordinary.lift_vln,lift_vl,Ordinary.lift_vl.
+ cbn [forget];rewrite !renames;reflexivity.
+Qed.
+Lemma relations :
+ (forall A e n,compatible e n -> forget (relV A e)=Ordinary.relV A n) /\
+ (forall B e n,compatible e n -> forget (relC B e)=Ordinary.relC B n).
+Proof.
+ apply vty_cty_ind;intros;cbn [relV relC Ordinary.relV Ordinary.relC];
+ try solve [apply same_vrel;assumption|apply same_crel;assumption|reflexivity|auto].
+ all:unfold appC,Ordinary.appC,app2,Ordinary.app2,eqR,Ordinary.eqR;cbn [forget];
+ repeat first [rewrite exists_v|rewrite conjunction|rewrite comp_relation|progress cbn [forget]].
+ all: repeat first [match goal with H:compatible ?e ?d |- context[tLV ?e ?A]=>rewrite (left_value e d A H)
+ |H:compatible ?e ?d |- context[tRV ?e ?A]=>rewrite (right_value e d A H)
+ |H:compatible ?e ?d |- context[tLC ?e ?B]=>rewrite (left_comp e d B H)
+ |H:compatible ?e ?d |- context[tRC ?e ?B]=>rewrite (right_comp e d B H) end].
+ all: repeat f_equal;auto using under_values,under_value_type,under_comp_type.
+Qed.
+
+Lemma lift_assumptions H a b g l :
+ map forget (map (ren_ltm a b g l) H)=map (E.ren_ltm a b g l) (map forget H).
+Proof. rewrite !map_map;apply map_ext;intro;apply renames. Qed.
+Lemma lift_assumptions_twice H :
+ map forget (map (fun p=>lift_vl(lift_vl p)) H)=
+ map (fun p=>Ordinary.lift_vl(Ordinary.lift_vl p)) (map forget H).
+Proof. rewrite !map_map;apply map_ext;intro;unfold lift_vl,Ordinary.lift_vl;rewrite !renames;reflexivity. Qed.
+Local Ltac laws := repeat first [rewrite lift_assumptions_twice |rewrite lift_assumptions|
+ rewrite inst_value|rewrite inst_predicate|rewrite inst_vtype|rewrite inst_ctype|
+ rewrite fix_closed|rewrite iff_|rewrite comp_relation|rewrite exists_v|rewrite renames|
+ progress cbn [forget PEqC appC app2 eqR map PNot PFalse]].
+Local Ltac clean h := revert h;laws;intro h.
+Lemma forget_derivation G D H p : G ⨾ D ⨾ H ⊩ p -> Ordinary.deriv G D (map forget H) (forget p).
+Proof.
+ induction 1;unfold lift_vl,lift_vty,lift_cty,lift_ltm in *;
+ repeat match goal with h:Base.ltyped _ _ _ _ |- _=>let K:=fresh in pose proof (formed _ _ _ _ h) as K;clear h;clean K end;
+ repeat match goal with h:Ordinary.deriv _ _ _ _ |- _=>let T:=type of h in let K:=fresh in pose proof h as K;clean K;
+    let U:=type of K in tryif constr_eq T U then (clear K;fail 1) else clear h end;laws;
+ try solve [eauto 3 using Ordinary.D_Hyp,in_map,Ordinary.D_ImpI,Ordinary.D_ImpE,Ordinary.D_Conv,conversion];
+ try solve [econstructor;eassumption].
+ - apply Ordinary.D_IndB;rewrite ?inst_value in *;assumption.
+ - rewrite (proj1 relations _ _ _ preserves_identity);apply Ordinary.D_IdExtV;assumption.
+ - rewrite (proj2 relations _ _ _ preserves_identity);apply Ordinary.D_IdExtC;assumption.
+ - rewrite (proj2 relations _ _ _ (extends_env ρ)).
+   apply (Ordinary.D_CompRel Γ Δ _ B (env ρ));[assumption| | |].
+   + intro i;apply formed,H0.
+   + intro i;apply formed,H1.
+   + intro i;specialize (H3 i);now rewrite comp_relation in H3.
+Qed.
+
+
+Theorem distinct_halts : ~Base.deriv [] [] [] (Base.PEqC TObs (Halt VTru) (Halt VFls)).
+Proof.
+  intro proof.
+  pose proof (forget_derivation _ _ _ _ proof) as D.
+  change (Ordinary.deriv [] [] [] (Ordinary.PEqC TObs (Halt VTru) (Halt VFls))) in D.
+  pose proof (Adequacy.adequacy [] TObs _ _ (T_Halt _ _ _ _ (T_True _ _ _))
+    (T_Halt _ _ _ _ (T_False _ _ _)) D) as [_ [_ C]].
+  destruct (C _ (CT_Hole PL [] TObs)) as [same _].
+  assert (L : halts (Halt VTru) VTru) by (exists [];constructor).
+  assert (R : halts (Halt VFls) VFls) by (exists [];constructor).
+  discriminate (halts_det _ _ _ (proj1 (same VTru) L) R).
+Qed.
+Print Assumptions distinct_halts.

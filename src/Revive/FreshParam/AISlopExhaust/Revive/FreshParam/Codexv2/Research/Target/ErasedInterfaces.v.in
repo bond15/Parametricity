@@ -1,0 +1,34 @@
+(* Target proof trees in the calculus with annotation irrelevance. The
+   earlier marker interpretation applies only to the calculus without it. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import HMain CodeModel InputTypes Positive OpenLogical TypedSource.
+Import ListNotations.
+Open Scope prop_scope.
+
+Theorem generic_in_extended_target : [] ⨾ [] ⨾ [] ⊩F CodeModel.generic.
+Proof.
+ apply FPLLogic.F_AllVI. set (f:=VThunk (Wc any_obs (Force (var_vl 0)))).
+ assert (T:[TU any_obs] ⊢Fv f:TU any_obs) by (unfold f,any_obs;tcF).
+ exact (proj2 (collapse_any_obs [TU any_obs] [] [] id id f f T T) (FPLLogic.F_Refl _ _ _ _ _ T)).
+Qed.
+
+Theorem negative_universal_transfer Γ B m n : Forall inputV Γ -> observable B ->
+ Γ ⊢PLc m:B -> Γ ⊢PLc n:B -> formed Γ [] [] (PEqC B m n) ->
+ map trV Γ ⨾ [] ⨾ [] ⊩F PEqC (trC B) (WG Γ B (trc m)) (WG Γ B (trc n)).
+Proof. apply open_positive_transfer. Qed.
+Theorem imported_generic_transfer B m n : observable B -> [TU any_obs] ⊢PLc m:B -> [TU any_obs] ⊢PLc n:B ->
+ formed [TU any_obs] [] [] (PEqC B m n) -> [TU any_obs] ⨾ [] ⨾ [] ⊩F
+ PEqC (trC B) (WG [TU any_obs] B (trc m)) (WG [TU any_obs] B (trc n)).
+Proof. apply open_positive_transfer;constructor;[apply input_simple,simple_thunk,(simple_phantom TObs),simple_obs|constructor]. Qed.
+Print Assumptions generic_in_extended_target.
+Print Assumptions negative_universal_transfer.
+
+(* A negative value universal with the actual Case argument inserted by trC. *)
+Theorem imported_keyed_transfer B m n : observable B ->
+ [TU(phantom_keyed TObs)] ⊢PLc m:B -> [TU(phantom_keyed TObs)] ⊢PLc n:B ->
+ formed [TU(phantom_keyed TObs)] [] [] (PEqC B m n) ->
+ [TU(keyed_native TObs)] ⨾ [] ⨾ [] ⊩F PEqC (trC B)
+  (WG [TU(phantom_keyed TObs)] B (trc m)) (WG [TU(phantom_keyed TObs)] B (trc n)).
+Proof. apply open_positive_transfer;constructor;[apply input_thunk,good_keyed,good_simple,simple_obs|constructor]. Qed.
+Print Assumptions imported_keyed_transfer.

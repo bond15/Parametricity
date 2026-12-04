@@ -1,0 +1,180 @@
+(* Pull an open sequent back along the graph of the native input adapter.
+   A hypothesis and the conclusion are read at the same ordinary inputs. *)
+From Stdlib Require Import List Lia.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Import PLLogic Translate Derived CtxEquiv.
+From Revive.FreshParam.Codex.Bridge Require Import Stacks.
+From Revive.FreshParam.Codexv2.Research.Boundary Require PositiveGraph Values Patterns Positive Kernel Fusion.
+From Revive.FreshParam.Codexv2.Research.Obstructions.Generator Require Literal.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Archive Require Current Imports Equations Embedding.
+Import ListNotations.
+Module E := Current.E.
+Module N := Current.Native.
+Module F := Current.F.
+
+Lemma cut G D H K p : F.fderiv G D H p ->
+ (forall q,In q H -> F.fderiv G D K q) -> F.fderiv G D K p.
+Proof.
+ revert p;induction H as [|a H IH];intros p T I.
+ - eapply Imports.weaken;[exact T|intros q []].
+ - eapply F.F_ImpE;[eapply IH;[apply F.F_ImpI,T|intros q Q;apply I;right;exact Q]|].
+   apply I;left;reflexivity.
+Qed.
+
+Lemma implication G D H p a : F.fderiv G D H p ->
+ F.fderiv G D (map (E.PImp a) H) (E.PImp a p).
+Proof.
+ intro T;apply F.F_ImpI;eapply cut;[exact T|];intros q Q.
+ eapply F.F_ImpE;[apply F.F_Hyp;right;apply in_map,Q|apply F.F_Hyp;left;reflexivity].
+Qed.
+
+Lemma open_hypothesis G D H A q : F.fderiv (A::G) D H (N.lift_vl (E.PAllV A q)) ->
+ F.fderiv (A::G) D H q.
+Proof.
+ intro T. unfold N.lift_vl in T;cbn [E.ren_ltm] in T;rewrite rinstId'_vty in T.
+ pose proof (F.F_AllVE _ _ _ _ _ (var_vl 0) T ltac:(constructor;reflexivity)) as S.
+ unfold N.instP_vl in S;rewrite E.renSubst_ltm in S.
+ match type of S with F.fderiv _ _ _ ?r=>replace r with q in S end;[exact S|].
+ symmetry;apply E.idSubst_ltm;intros [|i];reflexivity.
+Qed.
+
+Lemma universal G D H p A : F.fderiv (A::G) D H p ->
+ F.fderiv G D (map (E.PAllV A) H) (E.PAllV A p).
+Proof.
+ intro T;apply F.F_AllVI;eapply cut;[exact T|];intros q Q.
+ eapply open_hypothesis,F.F_Hyp;apply in_map,in_map,Q.
+Qed.
+
+Fixpoint inputs G p := match G with
+ | []=>p | A::tail=>inputs tail (E.PAllV A p) end.
+Fixpoint assume (hs:list E.ltm) p := match hs with []=>p | h::tail=>E.PImp h (assume tail p) end.
+
+Lemma guard_sequent G D H p hs : F.fderiv G D H p ->
+ F.fderiv G D (map (assume hs) H) (assume hs p).
+Proof.
+ intro T;induction hs as [|h hs IH];[change (F.fderiv G D (map id H) p);now rewrite map_id|].
+ pose proof (implication _ _ _ _ h IH) as Q;rewrite map_map in Q;exact Q.
+Qed.
+Lemma bind_sequent G : forall K D H p,F.fderiv (G++K) D H p ->
+ F.fderiv K D (map (inputs G) H) (inputs G p).
+Proof.
+ induction G as [|A G IH];intros K D H p T.
+ - change (F.fderiv K D (map id H) p);now rewrite map_id.
+ - pose proof (IH K D _ _ (universal _ _ _ _ _ T)) as R;rewrite map_map in R;exact R.
+Qed.
+
+Definition graph A z x := Current.include_formula (PositiveGraph.graph A z x).
+Fixpoint input_graph (G:list vty) (pos width:nat) := match G with
+ | []=>[] | A::tail=>graph A (var_vl (width+pos)) (var_vl pos)::input_graph tail (S pos) width end.
+Definition public G p := inputs G (assume (input_graph G 0 (length G)) (Current.include_formula p)).
+
+Lemma graph_formation K D A z x : plV A=true ->
+ FPL ∣ [] ∣ K ⊢v z:trV A -> FPL ∣ [] ∣ K ⊢v x:A ->
+ F.fltyped K D (graph A z x) LProp.
+Proof.
+ intros P Z X;apply F.FL_Eq;apply T_Thunk;[exact (PositiveGraph.return_typed true false K A z P Z)|
+ apply T_Ret;[exact I|exact X]].
+Qed.
+
+Lemma graph_context G K D pos width :
+ (forall i A,nth_error G i=Some A -> plV A=true /\ nth_error K (pos+i)=Some A /\
+                           nth_error K (width+(pos+i))=Some (trV A)) ->
+ Forall (fun q=>F.fltyped K D q LProp) (input_graph G pos width).
+Proof.
+ revert pos;induction G as [|A G IH];intros pos L;[constructor|].
+ destruct (L 0 A eq_refl) as [P [X Z]];replace (pos+0) with pos in * by lia.
+ constructor;[apply graph_formation;[exact P|constructor;exact Z|constructor;exact X]|].
+ apply IH;intros j C Q;replace (S pos+j) with (pos+S j) by lia;exact (L (S j) C Q).
+Qed.
+Lemma implication_formation K D hs p : Forall (fun q=>F.fltyped K D q LProp) hs ->
+ F.fltyped K D p LProp -> F.fltyped K D (assume hs p) LProp.
+Proof. intros H P;induction H;[exact P|apply F.FL_Imp;assumption]. Qed.
+Lemma bind_formation G : forall K D p,F.fltyped (G++K) D p LProp -> F.fltyped K D (inputs G p) LProp.
+Proof. induction G;intros;[assumption|apply IHG,F.FL_AllV;assumption]. Qed.
+
+Lemma public_formation G D p : Literal.pureG G -> G ⨾ D ⊢ₗ p:LProp ->
+ F.fltyped (map trV G) D (public G p) LProp.
+Proof.
+ intros PG P;unfold public;apply bind_formation,implication_formation.
+ - apply graph_context;intros i A Q;split;[apply (PG i),Q|]. cbn;split.
+   + rewrite nth_error_app1;[exact Q|apply nth_error_Some;congruence].
+   + rewrite nth_error_app2;[|lia]. replace (length G+i-length G) with i by lia.
+     rewrite nth_error_map;rewrite Q;reflexivity.
+ - eapply Imports.scoped_assertions;[apply Embedding.native_formula,Current.formed,P|].
+   intros i A Q;rewrite nth_error_app1;[exact Q|apply nth_error_Some;congruence].
+Qed.
+
+Theorem public_sequent G D H p : Literal.pureG G -> Forall (fun t=>plL t=true) D ->
+ Forall (fun q=>G ⨾ D ⊢ₗ q:LProp) H -> G ⨾ D ⊢ₗ p:LProp -> G ⨾ D ⨾ H ⊩ p ->
+ F.fderiv (map trV G) D (map (public G) H) (public G p).
+Proof.
+ intros PG PD PH P T.
+ pose proof (Current.actual_fpl _ _ _ _ (Literal.pure_members _ PG) PD PH P T) as U.
+ assert (X:Imports.extends G (G++map trV G)).
+ { intros i A Q;rewrite nth_error_app1;[exact Q|apply nth_error_Some;congruence]. }
+ pose proof (bind_sequent G _ _ _ _ (guard_sequent _ _ _ _ (input_graph G 0 (length G))
+                                     (Imports.scoped_proof _ _ _ _ U _ X))) as R.
+ rewrite !map_map in R;exact R.
+Qed.
+
+(* Two proofs already stated at the public interface can share their input
+   and use modus ponens there. The binder in public still scopes over p → q. *)
+Theorem public_modus_ponens G D H p q :
+ F.fderiv (map trV G) D H (public G (PImp p q)) ->
+ F.fderiv (map trV G) D H (public G p) -> F.fderiv (map trV G) D H (public G q).
+Proof.
+ intros I P.
+ set (x:=Current.include_formula p);set (y:=Current.include_formula q).
+ assert (M:F.fderiv (G++map trV G) D [E.PImp x y;x] y)
+   by (eapply F.F_ImpE;apply F.F_Hyp;[left|right;left];reflexivity).
+ pose proof (bind_sequent G _ _ _ _
+   (guard_sequent _ _ _ _ (input_graph G 0 (length G)) M)) as R.
+ eapply cut;[exact R|]. intros h [<-|[<-|[]]];assumption.
+Qed.
+
+Lemma input_witness K D H A z : plV A=true -> FPL ∣ [] ∣ K ⊢v z:trV A -> Patterns.shaped A z ->
+ F.fderiv K D H (graph A z (Values.converted true false A z)).
+Proof.
+ intros P Z S;eapply Equations.evaluation;[apply PositiveGraph.returned_reduction,S|].
+ exact (PositiveGraph.return_typed true false K A z P Z).
+Qed.
+
+Lemma input_total K D H A z : Positive.pattern_context K -> plV A=true -> FPL ∣ [] ∣ K ⊢v z:trV A ->
+ exists x,FPL ∣ [] ∣ K ⊢v x:A /\ F.fderiv K D H (graph A z x).
+Proof.
+ intros Kt P Z. pose proof (proj2 (Patterns.shaped_view A true z) (Positive.atom_value _ _ _ Kt Z)) as S.
+ exists (Values.converted true false A z);split;[exact (Values.converted_typed true false A K z P S Z)|
+ apply input_witness;assumption].
+Qed.
+Theorem runtime_input h A z : plV A=true -> FPL ∣ h ∣ [] ⊢v z:trV A ->
+ exists x,FPL ∣ h ∣ [] ⊢v x:A /\
+ pure_steps (PositiveGraph.return_map true false A z) (ret A x).
+Proof.
+ intros P Z. pose proof (proj2 (Patterns.shaped_view A true z)
+   (Positive.atom_value_at h [] _ z ltac:(constructor) Z)) as S.
+ exists (Values.converted true false A z);split;[exact (Values.converted_at_store h true false A [] z P S Z)|
+ apply PositiveGraph.returned_reduction,S].
+Qed.
+Definition observes K A z x :=
+ ctx_equiv FPL K (PositiveGraph.return_map true false A z) (ret A x) (FTy A).
+
+Lemma observes_unique K A z x y : observes K A z x -> observes K A z y ->
+ ctx_equiv_v FPL K x y A.
+Proof. intros X Y;eapply ctx_equiv_trans;[apply ctx_equiv_sym,X|exact Y]. Qed.
+
+Theorem read_predicate K A z (P:vl->Prop) : plV A=true -> FPL ∣ [] ∣ K ⊢v z:trV A ->
+ Patterns.shaped A z -> (forall x y,ctx_equiv_v FPL K x y A -> (P x <-> P y)) ->
+ ((forall x,observes K A z x -> P x) <-> P (Values.converted true false A z)).
+Proof.
+ intros T Z S E. assert (W:observes K A z (Values.converted true false A z)).
+ { apply Kernel.sound,Fusion.evaluate;[exact (PositiveGraph.return_typed true false K A z T Z)|
+   apply PositiveGraph.returned_reduction,S]. }
+ split;[intros H;apply H,W|intros H x X;apply (proj1 (E _ x (observes_unique _ _ _ _ _ W X))),H].
+Qed.
+Print Assumptions read_predicate.
+Print Assumptions runtime_input.
+Print Assumptions public_formation.
+Print Assumptions input_total.
+Print Assumptions public_sequent.
+Print Assumptions public_modus_ponens.
+Print Assumptions input_witness.

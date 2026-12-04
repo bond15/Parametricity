@@ -1,0 +1,24 @@
+(* Equational soundness on literal PL operands. The premise is an arbitrary
+   proof tree in the fragment. Its last rule and its intermediate judgments
+   need not be source rules or source assertions. *)
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import PLLogic CtxEquiv.
+From Revive.FreshParam.Codex.Abstraction.Conservativity Require Transfer.
+From Revive.FreshParam.Codexv2.Research.NativeProof.Shared Require Current Conservativity.
+Import ListNotations.
+
+Theorem literal_equation_sound Γ B M N :
+  Forall (fun A => plV A = true) Γ -> plC B = true ->
+  Γ ⊢PLc M : B -> Γ ⊢PLc N : B ->
+  Current.F.fderiv Γ [] [] (Current.Native.PEqC B M N) ->
+  Γ ⊢FPL M ≅ N : B.
+Proof.
+  intros pure result left right proof.
+  apply (Transfer.literal Γ B M N pure result left right).
+  assert (formed : Γ ⨾ [] ⊢ₗ PEqC B M N : LProp).
+  { apply L_Eq; apply T_Thunk; assumption. }
+  exact (proj1 (Conservativity.conservative Γ [] [] (PEqC B M N)
+    pure (Forall_nil _) (Forall_nil _) formed) proof).
+Qed.
+
+Print Assumptions literal_equation_sound.

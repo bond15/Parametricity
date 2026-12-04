@@ -1,0 +1,237 @@
+(* At a positive universal, instantiate the logical relation at equality.
+   Arrow arguments for this fragment are abstract values or booleans. *)
+From Stdlib Require Import List.
+Require Import Revive.gen.core Revive.gen.unscoped.
+From Revive.FreshParam Require Export PolymorphicBoundary.
+From Revive.FreshParam Require Import HMain InputTypes.
+Import ListNotations.
+Open Scope prop_scope.
+
+Definition entered A v :=
+ match A with TU B => VThunk (Wc B (Force v)) | _ => v end.
+Lemma entered_typed A Γ v : inputV A -> Γ ⊢Fv v:trV A -> Γ ⊢Fv entered A v:trV A.
+Proof. intros S X;destruct (input_shape _ S) as [->|[[i ->]|[B ->]]];[exact X|exact X|constructor;apply (proj2 W_typed);constructor;exact X]. Qed.
+
+Inductive observable : cty -> Prop :=
+| obs_done : observable TObs
+| obs_answer i : observable (var_cty i)
+| obs_arg A B : inputV A -> observable B -> observable (TArr A B)
+| obs_allV B : observable B -> observable (TAllV B)
+| obs_allC B : observable B -> observable (TAllC B).
+
+Definition diagonal a b := dE (Den a b id).
+Definition uniform T Γ m n :=
+ forall G D P a b ξ, ren_ok a b ξ Γ G ->
+ G ⨾ D ⨾ P ⊩F appC (Hc T (diagonal a b))
+   (ren_cm a b ξ m) (ren_cm a b ξ n).
+Lemma dform G D a b : hform G D (diagonal a b).
+Proof. intro i; repeat split;apply FL_eqR. Qed.
+Lemma ri G : ren_ok id id id G G.
+Proof. intros i; change (nth_error G i = option_map (ren_vty id id) (nth_error G i)). destruct (nth_error G i);cbn; [rewrite rinstId'_vty|];reflexivity. Qed.
+Lemma unren T Γ m n : uniform T Γ m n -> forall D P,
+ Γ ⨾ D ⨾ P ⊩F appC (Hc T (diagonal id id)) m n.
+Proof. intros H D P. specialize (H Γ D P id id id (ri _)). rewrite !rinstId'_cm in H. exact H. Qed.
+Lemma uni_closed T m n : SND [] [] [] (PEqC T m n) -> uniform T [] (trc m) (trc n).
+Proof. intros H G D P a b ξ R. apply (closed_instance _ _ _ H G D P a b ξ). Qed.
+
+Lemma drop_V a b ξ Γ G A : ren_ok a b ξ (A::Γ) G -> ren_ok a b (fun i=>ξ (S i)) Γ G.
+Proof. intros H i. apply (H (S i)). Qed.
+Lemma drop_TV a b ξ Γ G : ren_ok a b ξ (shiftV Γ) G -> ren_ok (fun i=>a (S i)) b ξ Γ G.
+Proof.
+ intros H i. rewrite (H i). unfold shiftV;rewrite nth_error_map.
+ destruct (nth_error Γ i) as [A|];cbn;[|reflexivity]. f_equal. rewrite renRen_vty. apply extRen_vty;reflexivity.
+Qed.
+Lemma drop_TC a b ξ Γ G : ren_ok a b ξ (shiftC Γ) G -> ren_ok a (fun i=>b (S i)) ξ Γ G.
+Proof.
+ intros H i. rewrite (H i). unfold shiftC;rewrite nth_error_map.
+ destruct (nth_error Γ i) as [A|];cbn;[|reflexivity]. f_equal. rewrite renRen_vty. apply extRen_vty;reflexivity.
+Qed.
+
+Lemma type_renV A a b : ren_vty a b (trV A) = hLV (diagonal a b) A.
+Proof. unfold hLV;rewrite rinstInst'_vty;reflexivity. Qed.
+Lemma type_renC T a b : ren_cty a b (trC T) = hLC (diagonal a b) T.
+Proof. unfold hLC;rewrite rinstInst'_cty;reflexivity. Qed.
+
+
+Definition apply_head A m := App (ren_cm id id shift m) (entered A (var_vl 0)).
+Lemma renamed_head A a b ξ m :
+ ren_cm a b ξ (apply_head A m) =
+ App (ren_cm a b (fun i=>ξ(S i)) m) (ren_vl a b ξ (entered A (var_vl 0))).
+Proof. unfold apply_head;cbn [ren_cm]. f_equal. rewrite renRen_cm. apply extRen_cm;reflexivity. Qed.
+
+Lemma open_arrow Γ A T m n :
+ inputV A -> Γ ⊢Fc m:trC (TArr A T) -> Γ ⊢Fc n:trC (TArr A T) ->
+ uniform (TArr A T) Γ m n -> uniform T (trV A::Γ) (apply_head A m) (apply_head A n).
+Proof.
+ intros At TM TN H G D P a b ξ K. rewrite !renamed_head.
+ set (η:=diagonal a b). set (g:=fun i=>ξ(S i)).
+ pose proof (drop_V _ _ _ _ _ _ K) as K'. fold g in K'.
+ pose proof (H G D P a b g K') as funs. fold η in funs.
+ set (x:=ren_vl a b ξ (entered A (var_vl 0))).
+ assert (arg:G ⊢Fv x : hLV η A).
+ { unfold η. rewrite <- type_renV. apply (FTv_ren _ _ _ _ _ _ _ (entered_typed A (trV A::Γ) (var_vl 0) At ltac:(constructor;reflexivity)) K). }
+ assert (same:G ⨾ D ⨾ P ⊩F app2 (Hv A η) x x) by (apply input_good;assumption).
+ pose proof (HArr_E G D P η A T _ _ _ _ funs same same same arg arg) as rel.
+ set (p:=ren_cm a b g m) in *;set (q:=ren_cm a b g n) in *.
+ assert (TP:G ⊢Fc p:TArr (hLV η A) (hLC η T)).
+ { pose proof (FTc_ren _ _ _ _ _ _ _ TM K') as F; rewrite type_renC in F;exact F. }
+ assert (TQ:G ⊢Fc q:TArr (hLV η A) (hLC η T)).
+ { pose proof (FTc_ren _ _ _ _ _ _ _ TN K') as F; rewrite type_renC in F;exact F. }
+ assert (beta:forall t,G ⊢Fc t:TArr (hLV η A) (hLC η T) ->
+   G ⨾ D ⨾ P ⊩F PEqC (hLC η T) (App (Force (VThunk t)) x) (App t x)).
+ { intros t Tt;apply (F_CongApp _ _ _ (hLV η A));[apply F_BetaU|];assumption. }
+ assert (form:=proj2 H_form T _ _ _ (dform G D a b)).
+ eapply appC_eq_l;[exact form|eapply T_App;eassumption|apply beta,TP|].
+ eapply appC_eq_r;[exact form|eapply T_App;[constructor;constructor;exact TP|exact arg]|apply beta,TQ|exact rel].
+Qed.
+
+Definition fresh_head m := New X (App (TAppV (ren_cm shift id sh2 m) X) (var_vl 0)).
+Definition computational_head m := TAppC (ren_cm id shift id m) (var_cty 0).
+Lemma renamed_fresh a b ξ m :
+ ren_cm a b ξ (fresh_head m) =
+ New (var_vty(a 0)) (App (TAppV (ren_cm id id shift
+   (ren_cm (fun i=>a(S i)) b (fun i=>ξ(S i)) m)) (var_vty(a 0))) (var_vl 0)).
+Proof. unfold fresh_head,X;cbn [ren_cm ren_vty ren_vl]. repeat first [apply f_equal2|apply f_equal];try reflexivity.
+ rewrite !renRen_cm. apply extRen_cm; reflexivity. Qed.
+Lemma renamed_tc a b ξ m : ren_cm a b ξ (computational_head m) =
+ TAppC (ren_cm a (fun i=>b(S i)) ξ m) (var_cty(b 0)).
+Proof. unfold computational_head;cbn [ren_cm ren_cty];f_equal;rewrite renRen_cm;apply extRen_cm;reflexivity. Qed.
+Lemma canonical_value_env a b :
+ let Y:=var_vty(a 0) in
+ heq (hconsV (diagonal (fun i=>a(S i)) b) Y Y (eqR Y) (eqR Y) (eqR Y)) (diagonal a b).
+Proof. cbn zeta. unfold heq;repeat split;intros [|i];reflexivity. Qed.
+Lemma canonical_comp_env a b :
+ let Y:=var_cty(b 0) in let E:=eqR(TU Y) in
+ heq (hconsC (diagonal a (fun i=>b(S i))) Y Y E E E) (diagonal a b).
+Proof. cbn zeta. unfold heq;repeat split;intros [|i];reflexivity. Qed.
+Lemma vren_instance a b C :
+ vinst (ren_cty (up_ren (fun i=>a(S i))) b C) (var_vty(a 0)) = ren_cty a b C.
+Proof.
+ unfold vinst. rewrite renSubst_cty,rinstInst'_cty. apply ext_cty.
+ - intros [|i];unfold funcomp;cbn;reflexivity.
+ - intros i;reflexivity.
+Qed.
+
+Lemma open_allV Γ T m n : Γ ⊢Fc m:trC(TAllV T) -> Γ ⊢Fc n:trC(TAllV T) ->
+ uniform (TAllV T) Γ m n -> uniform T (TCase X::shiftV Γ) (fresh_head m) (fresh_head n).
+Proof.
+ intros TM TN H G D P a b ξ K. rewrite !renamed_fresh.
+ set (f:=fun i=>a(S i)). set (g:=fun i=>ξ(S i)).
+ pose proof (drop_TV _ _ _ _ _ (drop_V _ _ _ _ _ _ K)) as K'. fold f g in K'.
+ set (Y:=var_vty (a 0));set (η:=diagonal f b).
+ pose proof (H G D P f b g K') as Hfun;fold η in Hfun.
+ pose proof (FL_eqR G D Y) as E. pose proof (eqR_PER G D P Y) as per.
+ pose proof (HAllV_E _ _ _ _ _ _ _ Y Y _ _ _ Hfun E E E per per (PER_resp G D P _ _ E per)) as inst.
+ pose proof (proj2 H_ext T _ _ (canonical_value_env a b)) as canonical. cbn zeta in canonical. fold f in canonical. fold Y η in canonical. rewrite canonical in inst.
+ set (L:=ren_cm f b g m) in *;set (R:=ren_cm f b g n) in *.
+ set (C:=ren_cty (up_ren f) b (trC T)).
+ assert (LM : G ⊢Fc L:TAllV (TArr (TCase X) C)) by exact (FTc_ren _ _ _ _ _ _ _ TM K').
+ assert (RN : G ⊢Fc R:TAllV (TArr (TCase X) C)) by exact (FTc_ren _ _ _ _ _ _ _ TN K').
+ assert (result:vinst C Y=hLC (diagonal a b) T) by (unfold C,Y,f;rewrite vren_instance,type_renC;reflexivity).
+ assert (ty:forall t,G ⊢Fc t:TAllV (TArr (TCase X) C) ->
+    G ⊢Fc New Y (App (TAppV (ren_cm id id shift t) Y) (var_vl 0)) : hLC (diagonal a b) T).
+ { intros t Tt. rewrite <-result;constructor;[reflexivity|apply typed_newapp,Tt]. }
+ assert (conv:forall t,G ⊢Fc t:TAllV (TArr (TCase X) C) ->
+   G ⨾ D ⨾ P ⊩F PEqC (hLC (diagonal a b) T)
+   (New Y (App (TAppV (Force (VThunk (ren_cm id id shift t))) Y) (var_vl 0)))
+   (New Y (App (TAppV (ren_cm id id shift t) Y) (var_vl 0)))).
+ { intros t Tt. rewrite <-result. apply ceq_newapp,Tt. }
+ assert (form:=proj2 H_form T _ _ _ (dform G D a b)).
+ eapply appC_eq_l;[exact form|apply ty,RN|apply conv,LM|].
+ eapply appC_eq_r;[exact form|apply (ty (Force (VThunk L)));constructor;constructor;exact LM|apply conv,RN|exact inst].
+Qed.
+
+Lemma open_allC Γ T m n : Γ ⊢Fc m:trC(TAllC T) -> Γ ⊢Fc n:trC(TAllC T) ->
+ uniform (TAllC T) Γ m n -> uniform T (shiftC Γ) (computational_head m) (computational_head n).
+Proof.
+ intros TM TN H G D P a b ξ K. rewrite !renamed_tc.
+ set (f:=fun i=>b(S i)). pose proof (drop_TC _ _ _ _ _ K) as K'. fold f in K'.
+ set (Y:=var_cty (b 0));set (η:=diagonal a f).
+ pose proof (H G D P a f ξ K') as Hfun;fold η in Hfun.
+ pose proof (FL_eqR G D (TU Y)) as E. pose proof (eqR_PER G D P (TU Y)) as per.
+ pose proof (CRelOK_eqR G D P Y) as ok. pose proof (F_AndI _ _ _ _ _ per ok) as pc.
+ pose proof (HAllC_E _ _ _ _ _ _ _ Y Y _ _ _ Hfun E E E pc pc (PER_resp G D P _ _ E per) ok) as inst.
+ pose proof (proj2 H_ext T _ _ (canonical_comp_env a b)) as canonical. cbn zeta in canonical. fold f in canonical. fold Y η in canonical. rewrite canonical in inst.
+ set (L:=ren_cm a f ξ m) in *;set (R:=ren_cm a f ξ n) in *.
+ set (C:=ren_cty a (up_ren f) (trC T)).
+ assert (LM:G ⊢Fc L:TAllC C) by exact (FTc_ren _ _ _ _ _ _ _ TM K').
+ assert (RN:G ⊢Fc R:TAllC C) by exact (FTc_ren _ _ _ _ _ _ _ TN K').
+ assert (result:cinst C Y=hLC (diagonal a b) T).
+ { unfold cinst,C,Y,f,hLC. rewrite renSubst_cty. apply ext_cty;[intros i|intros [|i]];reflexivity. }
+ assert (ty:forall t,G ⊢Fc t:TAllC C -> G ⊢Fc TAppC t Y:hLC (diagonal a b) T).
+ { intros t Tt;rewrite <-result;constructor;[reflexivity|assumption]. }
+ assert (conv:forall t,G ⊢Fc t:TAllC C -> G ⨾ D ⨾ P ⊩F PEqC (hLC (diagonal a b) T)
+   (TAppC (Force (VThunk t)) Y) (TAppC t Y)).
+ { intros t Tt;rewrite <-result;apply F_CongTAppC,F_BetaU,Tt. }
+ assert (form:=proj2 H_form T _ _ _ (dform G D a b)).
+ eapply appC_eq_l;[exact form|apply ty,RN|apply conv,LM|].
+ eapply appC_eq_r;[exact form|apply ty;constructor;constructor;exact LM|apply conv,RN|exact inst].
+Qed.
+
+Lemma typed_arrow_head Γ A T m : inputV A -> Γ ⊢Fc m:trC(TArr A T) ->
+ trV A :: Γ ⊢Fc apply_head A m : trC T.
+Proof. intros S M;eapply T_App;[apply typed_cwk,M|apply entered_typed;[exact S|constructor;reflexivity]]. Qed.
+Lemma typed_fresh_head Γ T m : Γ ⊢Fc m:trC(TAllV T) ->
+ TCase X::shiftV Γ ⊢Fc fresh_head m : trC T.
+Proof.
+ intros M. constructor;[reflexivity|]. apply T_App with (A:=TCase X);[|constructor;reflexivity].
+ rewrite <-(vinst_ren_up (trC T)). change (TArr (TCase X) (vinst (ren_cty (up_ren shift) id (trC T)) X))
+ with (vinst (TArr (TCase X) (ren_cty (up_ren shift) id (trC T))) X).
+ apply (T_TAppV _ _ _ _ (TArr (TCase X) (ren_cty (up_ren shift) id (trC T))) X);[exact I|]. apply (FTc_ren _ _ shift id sh2 _ _ M). intros i;cbn;unfold shiftV;rewrite nth_error_map;reflexivity.
+Qed.
+Lemma typed_comp_head Γ T m : Γ ⊢Fc m:trC(TAllC T) ->
+ shiftC Γ ⊢Fc computational_head m : trC T.
+Proof.
+ intros M. unfold computational_head. rewrite <-(cinst_ren_up (trC T)).
+ constructor;[exact I|]. apply (FTc_ren _ _ id shift id _ _ M),ren_ok_shiftC0.
+Qed.
+
+Lemma form_equation Γ D C m n : Γ ⊢Fc m:C -> Γ ⊢Fc n:C ->
+ Γ ⨾ D ⊢ₗF PEqC C m n : LProp.
+Proof. intros M N;constructor;constructor;assumption. Qed.
+
+From Revive.FreshParam Require Import WrapperActions TypedSource.
+
+Lemma simple_argument_wrap A T m : inputV A -> Wc (TArr A T) m = Lam (trV A) (Wc T (apply_head A m)).
+Proof.
+ intro At. cbn [Wc]. f_equal.
+ assert (unpack:forall v K, Wv A v K=vsubst1 K (entered A v)) by (destruct (input_shape _ At) as [->|[[i ->]|[B ->]]];reflexivity).
+ rewrite unpack. unfold vsubst1. rewrite (proj2 wrappers_subst), (proj2 WT_id).
+ f_equal. unfold apply_head;cbn [subst_cm subst_vl scons]. f_equal.
+ rewrite renSubst_cm,rinstInst'_cm. apply ext_cm;reflexivity.
+Qed.
+
+Theorem positive_reflection T : observable T -> forall Γ D P m n,
+ Γ ⊢Fc m:trC T -> Γ ⊢Fc n:trC T -> uniform T Γ m n ->
+ Γ ⨾ D ⨾ P ⊩F PEqC (trC T) (Wc T m) (Wc T n).
+Proof.
+ intros tree;induction tree;intros Γ D P m n M N R.
+ - exact (F_conv _ _ _ _ _ (unren _ _ _ _ R D P) (eqR_conv _ _ _)).
+ - exact (F_conv _ _ _ _ _ (unren _ _ _ _ R D P) (eqR_conv _ _ _)).
+ - rewrite !simple_argument_wrap by assumption.
+   pose proof (typed_arrow_head _ _ _ _ H M) as Tm. pose proof (typed_arrow_head _ _ _ _ H N) as Tn.
+   apply FPLLogic.F_XiLam.
+   + apply form_equation;apply (proj2 W_typed);assumption.
+   + apply IHtree;[exact Tm|exact Tn|apply open_arrow;assumption].
+ - pose proof (typed_fresh_head _ _ _ M) as Tm. pose proof (typed_fresh_head _ _ _ N) as Tn.
+   apply FPLLogic.F_XiTLamV.
+   + apply form_equation;apply T_Lam;try exact Logic.I.
+     * exact (proj2 W_typed B _ _ _ Tm).
+     * exact (proj2 W_typed B _ _ _ Tn).
+   + apply FPLLogic.F_XiLam.
+     * apply form_equation;apply (proj2 W_typed);assumption.
+     * apply IHtree;[exact Tm|exact Tn|apply open_allV;assumption].
+ - pose proof (typed_comp_head _ _ _ M) as Tm. pose proof (typed_comp_head _ _ _ N) as Tn.
+   apply FPLLogic.F_XiTLamC.
+   + apply form_equation;apply (proj2 W_typed);assumption.
+   + apply IHtree;[exact Tm|exact Tn|apply open_allC;assumption].
+Qed.
+
+Theorem positive_source_equivalence T m n : observable T ->
+ [] ⊢PLc m:T -> [] ⊢PLc n:T -> formed [] [] [] (PEqC T m n) ->
+ [] ⨾ [] ⨾ [] ⊩F PEqC (trC T) (WG [] T (trc m)) (WG [] T (trc n)).
+Proof.
+ intros shape M N D. apply positive_reflection;[exact shape|exact (proj2 tr_typed _ _ _ _ M)
+ |exact (proj2 tr_typed _ _ _ _ N)|apply uni_closed,translate_typed_current,D].
+Qed.
+Print Assumptions positive_source_equivalence.

@@ -1,0 +1,23 @@
+From Stdlib Require Import List.
+From Revive.FreshParam Require Import FPLRules OblTests CasePayload KeyCollapse Allocation.
+Import ListNotations.
+
+Lemma actual_answer b :
+  (b = VTru \/ b = VFls) -> halts (invoke_allocator b) b.
+Proof.
+  intros [-> | ->]; eexists; unfold invoke_allocator, administrative, allocator, callback;
+    cbn; run.
+Qed.
+
+Theorem repaired_rules_fail_without_allocation_laws :
+  ([] ⨾ [] ⨾ [] ⊩F PEqC TObs (invoke_allocator VTru) (invoke_allocator VFls)) /\
+  ~ctx_equiv FPL [] (invoke_allocator VTru) (invoke_allocator VFls) TObs.
+Proof.
+  split.
+  - exact (allocator_calls_equal pair_at_total_implies_ground).
+  - intros [_ [_ test]]. destruct (test _ (CT_Hole FPL [] TObs)) as [same _].
+    pose proof (actual_answer VTru (or_introl eq_refl)) as L.
+    pose proof (actual_answer VFls (or_intror eq_refl)) as R.
+    discriminate (halts_det _ _ _ (proj1 (same VTru) L) R).
+Qed.
+Print Assumptions repaired_rules_fail_without_allocation_laws.
